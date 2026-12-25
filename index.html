@@ -1,0 +1,708 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Handwriting plotter</title>
+<meta name="description" content="A handwriting to plotter tool. Write each letter with a pen, finger or mouse, or scan a printed sheet, then type any text and get single-line pen paths for a CNC machine or pen plotter as G-code, SVG, DXF or HPGL. Every repeated letter is drawn slightly differently. Also builds an installable TTF font with rotating letter shapes. Blue header, white paper preview.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0c1022);--ink:light-dark(#11152b,#eef0fb);--dim:light-dark(#555b78,#a9b0d0);--line:light-dark(#d5d8e6,#2c3355);--soft:light-dark(#f1f3fd,#161c38);--blue:light-dark(#1d3fd1,#9db0ff);--field:#1d3fd1;--hot:#ff4a1c}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Schibsted Grotesk",system-ui,"Segoe UI",sans-serif;overflow-x:clip}
+[hidden]{display:none!important}
+header{background:var(--field);color:#fff;padding:20px max(4vw,16px) 0}
+.wrap{max-width:1240px;margin:auto}
+main{padding:28px max(4vw,16px) 64px}
+h1{margin:0;height:64px}h1 svg{height:100%;width:100%;display:block}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+h2{font-size:24px;line-height:1.15;margin:0 0 8px}
+h3{font-size:17px;margin:0 0 8px}
+p{margin:0 0 12px;max-width:68ch}
+.dim{color:var(--dim)}.small{font-size:14px}
+.top{display:flex;flex-wrap:wrap;gap:8px 20px;align-items:end;justify-content:space-between;margin-top:12px}
+.tabs{display:flex;gap:4px;flex-wrap:wrap}
+.tabs button{border:0;background:transparent;color:#fff;border-radius:8px 8px 0 0;font-weight:500}
+.tabs button[aria-selected=true]{background:var(--bg);color:var(--ink)}
+.proj{display:flex;gap:8px;padding-bottom:8px}
+.proj button{background:transparent;color:#fff;border-color:#ffffff80}
+button,.btn{font:inherit;font-weight:500;min-height:44px;padding:8px 16px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink);cursor:pointer}
+button:hover{border-color:currentColor}
+button:disabled{opacity:.45;cursor:default}
+button.go{background:var(--field);border-color:var(--field);color:#fff}
+:focus-visible{outline:3px solid var(--hot);outline-offset:2px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+input,select,textarea{font:inherit;width:100%;min-height:44px;padding:8px 10px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:var(--ink)}
+textarea{resize:vertical;display:block}
+input[type=range]{padding:0;border:0;accent-color:var(--blue);min-height:32px;background:none}
+input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:var(--blue);flex:none}
+label{display:block;font-size:14px;color:var(--dim)}
+label.chk{display:flex;gap:10px;align-items:center;min-height:44px;font-size:16px;color:var(--ink)}
+label output{float:right;color:var(--ink)}
+.f2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px}
+.cols{display:grid;grid-template-columns:minmax(0,1.9fr) minmax(0,1fr);gap:36px;align-items:start}
+.plotcols{display:grid;grid-template-columns:minmax(0,380px) minmax(0,1fr);gap:36px;align-items:start}
+.group{border-top:1px solid var(--line);padding:18px 0 8px}
+.group:first-child{border-top:0;padding-top:0}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:500}
+summary::before{content:"+";width:20px;color:var(--blue);font-weight:700}details[open]>summary::before{content:"–"}
+#pad{width:100%;display:block;touch-action:none;cursor:crosshair;border-radius:8px;border:1px solid var(--line);background:#fff}
+.cur{display:flex;align-items:baseline;gap:14px;margin-bottom:10px}
+.cur b{font-size:44px;line-height:1;min-width:44px}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(56px,1fr));gap:6px;margin-top:12px}
+#grid button{padding:4px;min-height:74px;display:grid;grid-template-rows:44px auto;gap:2px;color:var(--dim);font-size:13px;line-height:1.2;justify-items:center}
+#grid svg{height:44px;width:100%}#grid path{fill:none;stroke:var(--blue);stroke-width:52;stroke-linecap:round;stroke-linejoin:round}
+#grid .demo path{stroke:var(--line)}
+#grid button[aria-current=true]{border:2px solid var(--hot);color:var(--ink)}
+.bar{height:8px;border-radius:4px;background:var(--line);overflow:hidden;margin:6px 0 14px}.bar i{display:block;height:100%;background:var(--field)}
+ol{padding-left:22px;margin:0 0 14px}li{margin-bottom:6px}
+#page{width:100%;display:block}
+.stage{background:var(--soft);padding:clamp(12px,2.5vw,28px);border-radius:8px}
+.sticky{position:sticky;top:16px}
+.stats{display:flex;flex-wrap:wrap;gap:8px 28px;margin:14px 0}
+.stats b{display:block;font-size:22px;line-height:1.2}
+.note{border:1px solid var(--hot);border-radius:8px;padding:10px 14px;margin:0 0 12px}
+#tester{min-height:240px;font-size:34px;line-height:1.5;background:#fff;color:#1d2f9e}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:12px 18px;border-radius:8px;max-width:min(560px,92vw);z-index:9}
+#fixcv{width:100%;touch-action:none;display:block;background:#222}
+@media(max-width:860px){.cols,.plotcols{grid-template-columns:minmax(0,1fr)}.sticky{position:static}.plotcols>div:last-child{order:-1}}
+@media(max-width:480px){h1{height:44px}.tabs button{padding:8px 10px}}
+</style>
+</head>
+<body>
+<header><div class="wrap">
+<h1><span class="sr">Handwriting plotter</span><svg id="title" aria-hidden="true" preserveAspectRatio="xMinYMid meet"></svg></h1>
+<div class="top">
+<div class="tabs" role="tablist">
+<button role="tab" id="t-letters" aria-controls="v-letters">My letters</button>
+<button role="tab" id="t-plot" aria-controls="v-plot">Text to plot</button>
+<button role="tab" id="t-font" aria-controls="v-font">Font files</button>
+</div>
+<div class="proj"><button id="saveHand">Save my hand</button><button id="openHand">Open</button><input type="file" id="handFile" accept=".json" hidden></div>
+</div></div></header>
+<main><div class="wrap">
+
+<section id="v-letters" role="tabpanel" aria-labelledby="t-letters">
+<div class="cols">
+<div>
+<div class="cur"><b id="curChar">a</b><span id="curHint" class="dim"></span></div>
+<canvas id="pad" aria-label="Writing pad"></canvas>
+<div class="row" style="margin:12px 0 28px">
+<button id="prev">Back</button><button id="next" class="go">Next letter</button>
+<button id="undo">Undo stroke</button><button id="clear">Clear letter</button>
+</div>
+<h2 id="countH">Your letters</h2>
+<div class="bar"><i id="countBar"></i></div>
+<div id="grid"></div>
+</div>
+<aside>
+<div class="group">
+<h3>Or write on paper</h3>
+<ol><li>Print the sheet and fill it in with a dark pen. Each character has three boxes.</li><li>Photograph or scan it flat, with all four black corner squares visible.</li><li>Load the picture here.</li></ol>
+<div class="row"><button id="sheet">Download sheet (PDF)</button><button id="scan" class="go">Load photo or scan</button></div>
+<input type="file" id="scanFile" accept="image/*" multiple hidden>
+<p id="scanMsg" class="small" style="margin-top:12px" role="status"></p>
+<div id="fix" hidden>
+<p class="small">I could not find the corner squares. Drag the four circles onto them and pick the page number. “Top left” belongs on the square that has the small squares beside it, even if the photo is turned.</p>
+<canvas id="fixcv"></canvas>
+<div class="row" style="margin-top:8px"><label style="width:110px">Sheet page<select id="fixPage"></select></label><button id="fixGo" class="go">Read letters</button><button id="fixNo">Skip</button></div>
+</div>
+</div>
+<div class="group">
+<h3>More characters</h3>
+<p class="small dim">Add accents or symbols you need, such as é ñ ü €. They join the end of the pad and the sheet.</p>
+<div class="row" style="flex-wrap:nowrap"><input id="extra" aria-label="Characters to add"><button id="addExtra">Add</button></div>
+</div>
+<div class="group">
+<h3>Start over</h3>
+<p class="small dim">Removes every letter you have written in this browser. Use “Save my hand” first if you want a copy.</p>
+<button id="wipe">Erase all my letters</button>
+</div>
+</aside>
+</div>
+</section>
+
+<section id="v-plot" role="tabpanel" aria-labelledby="t-plot" hidden>
+<div class="plotcols">
+<div>
+<div class="group">
+<label for="text">Text</label>
+<textarea id="text" data-s="text" rows="7"></textarea>
+</div>
+<div class="group">
+<label>Natural variation <output data-o="vary"></output><input type="range" id="vary" data-s="vary" min="0" max="100"></label>
+<details><summary>Fine-tune variation</summary>
+<label>Letter shape<input type="range" id="vShape" data-s="vShape" min="0" max="100"></label>
+<label>Size<input type="range" id="vSize" data-s="vSize" min="0" max="100"></label>
+<label>Slant<input type="range" id="vSlant" data-s="vSlant" min="0" max="100"></label>
+<label>Line wobble<input type="range" id="vBase" data-s="vBase" min="0" max="100"></label>
+<label>Spacing<input type="range" id="vSpace" data-s="vSpace" min="0" max="100"></label>
+</details>
+<div class="row"><button id="reroll">Write it again differently</button></div>
+</div>
+<div class="group">
+<h3>Page and size</h3>
+<div class="f2">
+<label>Paper<select id="paper"><option value="210,297">A4 portrait</option><option value="297,210">A4 landscape</option><option value="148,210">A5 portrait</option><option value="215.9,279.4">US Letter</option><option value="150,100">Card 150 × 100</option><option value="">Custom</option></select></label>
+<label>Margin (mm)<input type="number" id="margin" data-s="margin" min="0" step="1"></label>
+<label>Width (mm)<input type="number" id="pw" data-s="pw" min="10"></label>
+<label>Height (mm)<input type="number" id="ph" data-s="ph" min="10"></label>
+<label>Capital height (mm)<input type="number" id="cap" data-s="cap" min="1" step="0.5"></label>
+<label>Line spacing<input type="number" id="lead" data-s="lead" min="1" step="0.1"></label>
+<label>Letter gap<input type="number" id="gap" data-s="gap" step="5"></label>
+<label>Align<select id="align" data-s="align"><option value="0">Left</option><option value="0.5">Center</option><option value="1">Right</option></select></label>
+</div>
+</div>
+<div class="group">
+<h3>Machine</h3>
+<label>Type<select id="machine" data-s="machine"></select></label>
+<div class="f2" style="margin-top:12px">
+<label>Drawing speed (mm/min)<input type="number" id="feed" data-s="feed" min="1"></label>
+<label>Travel speed (mm/min)<input type="number" id="rapid" data-s="rapid" min="1"></label>
+<label>Zero point<select id="origin" data-s="origin"><option value="ll">Lower left</option><option value="ul">Upper left</option><option value="c">Center</option></select></label>
+<label>Pen width (mm)<input type="number" id="pen" data-s="pen" min="0.1" step="0.1"></label>
+<label>Pen up<textarea id="up" data-s="up" rows="2" spellcheck="false"></textarea></label>
+<label>Pen down<textarea id="down" data-s="down" rows="2" spellcheck="false"></textarea></label>
+<label>Start of file<textarea id="head" data-s="head" rows="3" spellcheck="false"></textarea></label>
+<label>End of file<textarea id="foot" data-s="foot" rows="3" spellcheck="false"></textarea></label>
+</div>
+<p class="small dim">Check the pen up and pen down values against your own machine, and do the first run with the pen lifted off or the tool raised.</p>
+</div>
+</div>
+<div class="sticky">
+<div id="warn" class="note" hidden></div>
+<div class="row" style="margin-bottom:12px"><button class="go" id="dGcode">Download G-code</button><button id="dSvg">SVG</button><button id="dDxf">DXF</button><button id="dHpgl">HPGL</button><button id="copyG">Copy G-code</button></div>
+<div class="stage"><canvas id="page" role="img" aria-label="Preview of the plotted page"></canvas></div>
+<div class="stats"><div><b id="sLen"></b><span class="small dim">of ink line</span></div><div><b id="sLift"></b><span class="small dim">pen lifts</span></div><div><b id="sTime"></b><span class="small dim">about, before acceleration</span></div></div>
+<div class="row" style="margin-top:8px"><button id="play">Play drawing</button><label class="chk"><input type="checkbox" id="travel" data-s="travel"> Show pen-up travel</label><label class="chk"><input type="checkbox" id="fill" data-s="fill"> Fill missing letters with the demo hand</label></div>
+</div>
+</div>
+</section>
+
+<section id="v-font" role="tabpanel" aria-labelledby="t-font" hidden>
+<div class="cols">
+<div>
+<h2>Try your font</h2>
+<p class="dim">This box uses the real font file. Repeated letters rotate through their different shapes as you type.</p>
+<textarea id="tester" data-s="tester" aria-label="Font tester" spellcheck="false"></textarea>
+<p id="fontMsg" class="small dim" style="margin-top:12px" role="status"></p>
+</div>
+<aside>
+<div class="group">
+<label style="margin-bottom:12px">Font name<input id="fname" data-s="fname" maxlength="28"></label>
+<div class="f2"><label>Shapes per letter<select id="nvar" data-s="nvar"><option>1</option><option>3</option><option>5</option><option>8</option></select></label>
+<label>Pen thickness<input type="number" id="thick" data-s="thick" min="10" max="150" step="5"></label></div>
+</div>
+<div class="group"><h3>Regular font</h3><p class="small dim">For Word, design software and carving software that fills or outlines letters. In Word, turn on Font, Advanced, “Use contextual alternates” to see the variation.</p><button class="go" id="dTtf">Download TTF</button></div>
+<div class="group"><h3>Single-line font</h3><p class="small dim">Letters are one thin path with no outline, for CNC software that takes fonts. It looks almost invisible on screen, and some programs trace each line twice, out and back.</p><button id="dTtfLine">Download single-line TTF</button></div>
+<div class="group"><h3>Inkscape Hershey Text font</h3><p class="small dim">An SVG font with true open strokes, one shape per letter.</p><button id="dSvgFont">Download SVG font</button></div>
+<div class="group"><p class="small dim">CNC programs often ignore a font’s alternate shapes. For writing where no two letters match, use the “Text to plot” tab: it varies every single letter.</p></div>
+</aside>
+</div>
+</section>
+</div></main>
+<div id="toast" role="status" hidden></div>
+<script>
+{
+"use strict";
+// ---------- units ----------
+// Glyph space: baseline y=0, y up, capital height 700, x-height 450.
+const CAP=700, XH=450, DESC=-250, CELL_W=1152, CELL_TOP=913, CELL_BOT=-453, TAKES=3, STEP=14;
+const BASE_CHARS=[..."abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,!?'\"-:;()&@#/+=%$*_"];
+
+// ---------- demo hand: x y pairs in tenths, "|" sharp corner, "/" new stroke ----------
+const DEMO_SRC={
+a:"35 36 24 45 10 37 5 19 12 2 24 6 34 24 36 42|35 20 38 4 46 3",b:"8 72 8 40 7 4|8 24 18 42 32 38 35 18 24 1 8 5",c:"34 37 22 45 8 34 6 14 18 1 35 8",
+d:"34 34 22 45 8 34 6 13 17 1 30 12 35 40 37 72|36 30 37 8 44 2",e:"7 22 24 25 35 33 26 45 12 38 6 19 15 2 36 8",f:"34 66 25 72 17 60 16 30 15 0/4 42 30 44",
+g:"34 36 22 45 8 36 7 17 18 5 30 16 35 42|35 10 30 -18 16 -25 5 -16",h:"8 72 8 36 7 1|8 26 20 43 32 36 33 14 36 1",i:"9 43 9 18 14 2 20 4/10 60",j:"16 43 17 8 12 -18 0 -23/17 60",
+k:"8 72 8 36 7 1/32 42 20 28 9 20|9 20 20 14 34 1",l:"9 72 8 36 10 8 18 2",m:"7 43 8 22 7 1|8 26 17 43 26 36 26 1|27 26 37 43 46 35 47 10 52 1",n:"7 43 8 22 7 1|8 26 20 43 31 36 32 12 38 1",
+o:"22 45 9 36 6 17 17 1 32 9 36 28 26 43 18 44",p:"8 43 8 10 7 -25|8 26 20 44 33 35 33 14 20 1 8 8",q:"34 36 22 45 8 35 7 14 18 1 30 12 35 42|35 42 35 0 36 -25 44 -18",r:"7 43 8 22 7 1|8 25 16 39 28 42",
+s:"31 38 20 45 9 37 16 26 29 17 27 4 14 0 4 7",t:"16 62 15 30 17 6 28 2/4 44 30 45",u:"7 43 6 18 13 2 25 7 33 26 34 43|34 43 34 12 42 1",v:"5 43 12 20 18 1|18 1 26 22 34 44",
+w:"4 43 9 18 15 1|15 1 22 18 27 36|27 36 31 16 37 1|37 1 45 22 50 44",x:"6 43 20 22 35 1/34 44 20 22 4 0",y:"6 43 10 22 20 14 30 24 35 43|35 43 32 8 22 -18 6 -24",z:"6 42 34 43|34 43 20 22 5 2|5 2 22 3 37 2",
+A:"4 0 16 36 27 71|27 71 37 36 48 0/11 25 42 26",B:"8 70 8 35 8 0/8 68 28 70 36 56 26 40 9 37|9 37 32 36 42 20 30 3 8 0",C:"46 60 32 71 14 60 7 34 16 8 32 0 48 10",
+D:"8 70 8 34 8 0/7 69 30 66 46 44 44 18 28 2 8 0",E:"40 69 9 69|9 69 8 35 8 1|8 1 42 2/8 37 34 38",F:"40 69 9 69|9 69 9 35 8 0/9 37 33 38",G:"46 60 32 71 14 60 7 34 16 8 32 0 46 10 48 30|48 30 30 30",
+H:"8 70 8 35 8 0/44 71 44 36 45 0/8 36 44 37",I:"14 70 14 35 13 0",J:"32 70 33 30 28 6 16 0 5 12",K:"8 70 8 35 8 0/42 70 26 48 9 32|9 32 26 20 44 0",L:"9 70 8 35 8 1|8 1 24 2 40 1",
+M:"6 0 8 36 10 70|10 70 20 44 30 22|30 22 41 46 50 70|50 70 52 36 55 0",N:"8 0 8 36 9 70|9 70 26 36 44 1|44 1 44 36 45 71",O:"30 71 13 60 6 34 14 9 30 0 48 14 53 38 44 62 26 71",P:"8 70 8 35 8 0/8 68 28 70 40 56 32 38 9 33",
+Q:"30 71 13 60 6 34 14 9 30 0 48 14 53 38 44 62 26 71/34 18 44 6 56 -6",R:"8 70 8 35 8 0/8 68 28 70 38 56 30 40 9 36/22 36 32 18 44 0",S:"42 62 28 71 12 62 14 46 30 36 43 22 36 5 20 0 5 10",T:"4 70 26 69 48 70/26 69 26 35 25 0",
+U:"7 70 7 30 14 6 28 0 42 10 45 36 45 70",V:"4 70 15 34 25 0|25 0 36 36 47 71",W:"4 70 11 34 18 0|18 0 27 30 34 56|34 56 42 28 50 0|50 0 58 36 65 71",X:"6 70 24 36 44 0/43 71 24 35 4 0",Y:"5 70 15 52 25 36/46 71 34 52 25 36|25 36 24 18 23 0",Z:"6 69 26 70 44 69|44 69 26 36 5 2|5 2 26 1 46 2",
+0:"24 70 10 58 6 34 12 8 24 0 38 12 41 38 34 62 22 70",1:"8 56 20 70|20 70 20 35 19 0",2:"7 56 16 69 30 68 35 54 24 30 6 2|6 2 22 3 40 1",3:"8 64 22 71 34 60 28 42 16 38|16 38 34 34 38 16 24 0 6 8",4:"28 70 16 44 5 22|5 22 24 22 42 23/31 42 31 20 30 0",
+5:"36 69 13 69|13 69 10 42|10 42 24 44 36 32 34 10 20 0 6 8",6:"32 68 16 52 7 26 12 4 26 0 36 14 30 30 18 32 8 22",7:"5 69 22 68 39 69|39 69 26 36 15 0",8:"34 60 22 70 10 60 14 44 30 32 36 14 22 0 8 12 14 32 30 46 34 60",9:"35 56 24 70 10 62 9 44 22 36 33 48 35 60|35 56 32 26 24 0",
+".":"8 2",",":"10 4 9 -4 4 -12","!":"9 70 9 44 8 22/8 2","?":"6 58 16 71 30 64 28 46 17 34 16 20/16 2","'":"9 72 7 56",'"':"9 72 7 56/20 72 18 56","-":"6 26 30 27",":":"8 36/8 4",";":"9 36/10 4 9 -4 4 -12",
+"(":"20 78 8 52 8 16 20 -12",")":"6 78 18 52 18 16 6 -12","&":"44 4 24 30 12 54 22 70 32 56 18 36 6 16 18 0 36 10 44 28","@":"38 40 26 46 18 30 26 18 38 28 40 44|40 44 40 20 50 20 56 38 46 62 26 66 8 50 6 22 20 2 44 4",
+"#":"18 66 12 4/36 66 30 4/4 46 44 47/2 24 42 25","/":"34 74 4 -6","+":"6 32 38 33/22 50 22 14","=":"6 40 36 41/6 22 36 23","%":"42 70 8 0/14 70 6 60 14 48 22 60 14 70/38 24 30 14 38 2 46 12 38 24",
+$:"42 62 28 71 12 62 14 46 30 36 43 22 36 5 20 0 5 10/25 80 24 -10","*":"20 66 20 40/9 60 31 46/31 60 9 46",_:"2 -6 40 -6"};
+
+// ---------- polyline helpers ----------
+const dist=(a,b)=>Math.hypot(a[0]-b[0],a[1]-b[1]);
+const plen=p=>{let s=0;for(let i=1;i<p.length;i++)s+=dist(p[i-1],p[i]);return s};
+function resample(p,n){ // n points evenly spaced by arc length
+  const L=plen(p);if(p.length<2||!L)return Array.from({length:n},()=>p[0].slice());
+  const out=[p[0].slice()];let i=1,acc=0;
+  for(let k=1;k<n-1;k++){const t=L*k/(n-1);let d=dist(p[i-1],p[i]);
+    while(acc+d<t&&i<p.length-1){acc+=d;i++;d=dist(p[i-1],p[i])}
+    const f=d?(t-acc)/d:0;out.push([p[i-1][0]+(p[i][0]-p[i-1][0])*f,p[i-1][1]+(p[i][1]-p[i-1][1])*f])}
+  out.push(p[p.length-1].slice());return out}
+const respace=(p,step)=>resample(p,Math.max(2,Math.round(plen(p)/step)+1));
+function smooth(p,passes){for(;passes--;)p=p.map((q,i)=>i&&i<p.length-1?[(p[i-1][0]+2*q[0]+p[i+1][0])/4,(p[i-1][1]+2*q[1]+p[i+1][1])/4]:q);return p}
+function smoothCorners(p,passes,win,step){ // smooth and respace between sharp corners, which stay put
+  const n=p.length,turn=p.map((q,i)=>{const w=Math.min(win,i,n-1-i);if(w<2)return 0;const a=p[i-w],b=p[i+w],t=Math.atan2(b[1]-q[1],b[0]-q[0])-Math.atan2(q[1]-a[1],q[0]-a[0]);return Math.abs(Math.atan2(Math.sin(t),Math.cos(t)))}),cut=[0];
+  for(let i=1;i<n-1;i++)if(turn[i]>1.1&&i-cut[cut.length-1]>=2){let top=true;for(let j=Math.max(0,i-win);j<=Math.min(n-1,i+win);j++)if(turn[j]>turn[i]||(turn[j]===turn[i]&&j<i))top=false;if(top)cut.push(i)}
+  cut.push(n-1);let out=[];for(let k=1;k<cut.length;k++){const s=respace(smooth(p.slice(cut[k-1],cut[k]+1),passes),step);out=out.concat(k>1?s.slice(1):s)}
+  return out}
+function spline(p,maxStep){ // Catmull-Rom subdivision
+  if(p.length<3){return p.length<2?p:respace(p,maxStep)}
+  const out=[p[0]];
+  for(let i=0;i<p.length-1;i++){const a=p[i-1]||p[i],b=p[i],c=p[i+1],d=p[i+2]||c,n=Math.max(1,Math.ceil(dist(b,c)/maxStep));
+    for(let k=1;k<=n;k++){const t=k/n,t2=t*t,t3=t2*t;out.push([0,1].map(j=>.5*(2*b[j]+(c[j]-a[j])*t+(2*a[j]-5*b[j]+4*c[j]-d[j])*t2+(3*b[j]-a[j]-3*c[j]+d[j])*t3)))}}
+  return out}
+function simplify(p,tol){ // Ramer-Douglas-Peucker
+  if(p.length<3)return p;const keep=new Uint8Array(p.length);keep[0]=keep[p.length-1]=1;const st=[[0,p.length-1]];
+  while(st.length){const[a,b]=st.pop();let m=0,mi=0;const A=p[a],B=p[b],dx=B[0]-A[0],dy=B[1]-A[1],L2=dx*dx+dy*dy;
+    for(let i=a+1;i<b;i++){let t=L2?((p[i][0]-A[0])*dx+(p[i][1]-A[1])*dy)/L2:0;t=t<0?0:t>1?1:t;const d=Math.hypot(p[i][0]-A[0]-t*dx,p[i][1]-A[1]-t*dy);if(d>m){m=d;mi=i}}
+    if(m>tol){keep[mi]=1;st.push([a,mi],[mi,b])}}
+  return p.filter((_,i)=>keep[i])}
+const r1=v=>Math.round(v*10)/10;
+function clean(raw,passes=2){ // raw pen points -> stored stroke; a tap becomes a single point
+  if(raw.length<2||plen(raw)<28){const n=raw.length;return[[r1(raw.reduce((s,p)=>s+p[0],0)/n),r1(raw.reduce((s,p)=>s+p[1],0)/n)]]}
+  return smoothCorners(respace(raw,10),passes,5,STEP).map(p=>[r1(p[0]),r1(p[1])])}
+function bbox(strokes){let a=1/0,b=1/0,c=-1/0,d=-1/0;for(const s of strokes)for(const[x,y]of s){if(x<a)a=x;if(x>c)c=x;if(y<b)b=y;if(y>d)d=y}return[a,b,c,d]}
+const demo={};
+for(const c in DEMO_SRC)demo[c]=[DEMO_SRC[c].split("/").map(st=>{let out=[];
+  for(const seg of st.split("|")){const n=seg.trim().split(/\s+/).map(v=>v*10),p=[];for(let i=0;i<n.length;i+=2)p.push([n[i],n[i+1]]);out=out.concat(p.length>1?respace(spline(p,8),STEP):p)}
+  return out})];
+
+// ---------- randomness ----------
+function rngOf(...k){let h=2166136261;for(const ch of k.join("|"))h=Math.imul(h^ch.codePointAt(0),16777619);h>>>=0;
+  return()=>{h=h+0x6D2B79F5|0;let t=Math.imul(h^h>>>15,1|h);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const gauss=r=>(r()+r()+r()-1.5)*2; // bell-shaped, sd about 1, never beyond 3
+
+// ---------- variation engine ----------
+let mine={}; // char -> [take,take,take], take = list of strokes or null
+const S={};
+const takesOf=c=>{const m=(mine[c]||[]).filter(t=>t&&t.length);return m.length?m:S.fill&&demo[c]||[]};
+let pairs=new Map();
+function pairUp(c,i,j){ // match strokes of two samples so they can be blended; null when written differently
+  const key=c+i+"_"+j;if(pairs.has(key))return pairs.get(key);
+  const T=takesOf(c),A=T[i],B=T[j];let res=null;
+  if(A.length===B.length){const ax=bbox(A)[0],bx=bbox(B)[0],used=new Set();res=[];
+    for(const s of A){let best=null;const n=Math.max(2,s.length),a=resample(s,n);
+      B.forEach((q,k)=>{if(used.has(k)||(q.length<2)!==(s.length<2))return;const f=resample(q,n);
+        for(const b of[f,[...f].reverse()]){const d=a.reduce((t,p,m)=>t+Math.hypot(p[0]-ax-b[m][0]+bx,p[1]-b[m][1]),0)/n;if(!best||d<best.d)best={d,b,k}}});
+      if(!best||best.d>110){res=null;break}
+      used.add(best.k);res.push(s.length<2?[best.b[0]]:best.b)}
+    if(res)res=res.map(s=>s.map(p=>[p[0]-bx+ax,p[1]]))}
+  pairs.set(key,res);return res}
+function strength(){const m=S.vary/50,f=k=>m*S[k]/50;return{shape:f("vShape"),size:f("vSize"),slant:f("vSlant"),base:f("vBase"),space:f("vSpace")}}
+function writeGlyph(c,ti,rng,V){ // one fresh rendition of a character, in glyph units, left ink edge at x=0
+  const T=takesOf(c);if(!T.length)return null;
+  let st=T[ti%T.length];
+  if(T.length>1&&V.shape>0){const o=(ti%T.length+1+Math.floor(rng()*(T.length-1)))%T.length,q=pairUp(c,ti%T.length,o),t=rng()*.5*Math.min(1,V.shape);
+    if(q)st=st.map((s,i)=>s.map((p,k)=>[p[0]+(q[i][k][0]-p[0])*t,p[1]+(q[i][k][1]-p[1])*t]))}
+  const[x0,,x1]=bbox(st),cx=(x0+x1)/2;
+  const sz=1+gauss(rng)*.03*V.size,sx=sz*(1+gauss(rng)*.03*V.size),sl=Math.tan(gauss(rng)*.036*V.slant),ro=gauss(rng)*.02*V.slant,co=Math.cos(ro),si=Math.sin(ro);
+  // Smooth bending field: moves nearby points together, so strokes that touch stay joined.
+  const waves=[0,1].map(()=>[0,1,2].map(()=>{const a=rng()*6.283,w=6.283/(420+rng()*800);return[Math.cos(a)*w,Math.sin(a)*w,rng()*6.283,(.5+rng()*.5)*13*V.shape]}));
+  const bend=(x,y,w)=>w.reduce((s,[a,b,p,m])=>s+m*Math.sin(a*x+b*y+p),0);
+  const out=st.map(s=>s.map(([x,y])=>{const u=x+bend(x,y,waves[0]),v=y+bend(x,y,waves[1]),X=(u-cx)*sx+v*sl,Y=v*sz;return[X*co-Y*si,X*si+Y*co]}));
+  const b=bbox(out);for(const s of out)for(const p of s)p[0]-=b[0];
+  return{strokes:out,w:b[2]-b[0]}}
+function takePicker(seed){ // never the same sample twice in a row for one letter
+  const last={},n={};return c=>{const N=takesOf(c).length||1;n[c]=(n[c]||0)+1;if(S.vary==0)return 0;const r=rngOf(seed,"t",c,n[c])();
+    last[c]=c in last&&N>1?(last[c]+1+Math.floor(r*(N-1)))%N:Math.floor(r*N);return last[c]}}
+
+// ---------- page layout, result in mm with y up from the lower left corner ----------
+const SPACE=320, SIDE=80;
+function layout(text,o){
+  const V=strength(),k=o.cap/CAP,maxW=(o.pw-2*o.margin)/k,pick=takePicker(o.seed),missing=new Set();let idx=0,tooWide=false;
+  const lines=[];let line;const fresh=()=>{line={g:[],w:0};lines.push(line)};
+  const add=(L,g)=>{L.g.push({x:L.w,...g});L.w+=g.adv};
+  for(const para of text.replace(/\r/g,"").replace(/\t/g,"  ").replace(/[\u2018\u2019]/g,"'").replace(/[\u201c\u201d]/g,'"').replace(/[\u2013\u2014]/g,"-").split("\n")){fresh();
+    for(const tok of para.match(/ +|[^ ]+/g)||[]){
+      if(tok[0]===" "){for(const _ of tok)line.w+=Math.max(240,SPACE+gauss(rngOf(o.seed,"s",idx++))*42*V.space);continue}
+      const W={g:[],w:0};
+      for(const c of tok){const r=rngOf(o.seed,idx++,c),g=writeGlyph(c,pick(c),r,V);
+        if(!g){missing.add(c);W.w+=SPACE;continue}
+        add(W,{strokes:g.strokes,dy:gauss(r)*11*V.base,adv:Math.max(20,g.w+SIDE+ +o.gap+gauss(r)*13*V.space)})}
+      if(line.g.length&&line.w+W.w-SIDE>maxW)fresh();
+      for(const g of W.g){if(W.w-SIDE>maxW&&line.g.length&&line.w+g.adv-SIDE>maxW){fresh();tooWide=true}
+        const at=W.w-SIDE>maxW?line.w:line.w+g.x;line.g.push({...g,x:at});if(W.w-SIDE>maxW)line.w+=g.adv}
+      if(W.w-SIDE<=maxW)line.w+=W.w}}
+  const strokes=[];let dropped=0;
+  lines.forEach((L,i)=>{const y0=o.ph-o.margin-o.cap*1.1-i*o.cap*o.lead;
+    if(y0+DESC*k<Math.min(o.margin,2)||(y0+DESC*k*.4<o.margin&&i)){if(L.g.length)dropped++;return}
+    const r=rngOf(o.seed,"line",i),end=L.g.length?Math.max(...L.g.map(g=>g.x+g.adv-SIDE)):0;
+    const x0=(maxW-end)*o.align+(o.align?0:Math.abs(gauss(r))*28*V.space),ph1=r()*6.283,ph2=r()*6.283,tilt=gauss(r)*.0022*V.base;
+    for(const g of L.g){const gx=x0+g.x,dy=g.dy+V.base*(15*Math.sin(gx/1500+ph1)+8*Math.sin(gx/610+ph2))+tilt*gx;
+      for(const s of g.strokes){const p=s.map(([x,y])=>[o.margin+(gx+x)*k,y0+(y+dy)*k]);
+        // A dot becomes a tiny circle so every machine leaves a mark.
+        strokes.push(p.length<2?Array.from({length:7},(_,q)=>[p[0][0]+.15*Math.cos(q*1.0472),p[0][1]+.15*Math.sin(q*1.0472)]):simplify(spline(p,.3),.015))}}});
+  return{strokes,missing:[...missing],dropped,tooWide,lines:lines.length}}
+// ---------- machine files ----------
+const n3=v=>{const s=(Math.round(v*1000)/1000).toString();return s==="-0"?"0":s};
+const MACHINES={
+  zpen:{name:"CNC router with a pen on Z",up:"G0 Z3",down:"G1 Z0 F600",head:"G21\nG90\nG94",foot:"M2",feed:1500,rapid:3000},
+  engrave:{name:"CNC router, engraving bit",up:"G0 Z3",down:"G1 Z-0.2 F150",head:"G21\nG90\nG94\nG0 Z3\nM3 S10000\nG4 P3",foot:"M5\nM2",feed:600,rapid:2000},
+  servo:{name:"Pen plotter, GRBL servo (M3 S)",up:"M3 S40\nG4 P0.2",down:"M3 S90\nG4 P0.2",head:"G21\nG90\nG94",foot:"M2",feed:3000,rapid:6000},
+  marlin:{name:"Pen plotter, Marlin servo (M280)",up:"M280 P0 S90\nG4 P200",down:"M280 P0 S40\nG4 P200",head:"G21\nG90",foot:"M84",feed:2400,rapid:4800},
+  laser:{name:"Laser engraver (GRBL)",up:"M5",down:"M3 S200",head:"G21\nG90\nG94\nM5",foot:"M5\nM2",feed:1200,rapid:4000}};
+const originShift=o=>o.origin==="ul"?[0,-o.ph]:o.origin==="c"?[-o.pw/2,-o.ph/2]:[0,0];
+function toGcode(strokes,o){const[ox,oy]=originShift(o),X=p=>`X${n3(p[0]+ox)} Y${n3(p[1]+oy)}`,L=["; Handwriting plotter, mm",o.head.trim(),o.up.trim()];
+  for(const s of strokes){L.push(`G0 ${X(s[0])} F${o.rapid}`,o.down.trim());s.slice(1).forEach((p,i)=>L.push(`G1 ${X(p)}${i?"":" F"+o.feed}`));L.push(o.up.trim())}
+  L.push(`G0 X0 Y0 F${o.rapid}`,o.foot.trim());return L.filter(Boolean).join("\n")+"\n"}
+function toSvg(strokes,o){return`<svg xmlns="http://www.w3.org/2000/svg" width="${o.pw}mm" height="${o.ph}mm" viewBox="0 0 ${o.pw} ${o.ph}">\n<g fill="none" stroke="#000" stroke-width="${o.pen}" stroke-linecap="round" stroke-linejoin="round">\n${strokes.map(s=>`<path d="M${s.map(p=>n3(p[0])+","+n3(o.ph-p[1])).join("L")}"/>`).join("\n")}\n</g>\n</svg>\n`}
+function toDxf(strokes){const L=["0","SECTION","2","HEADER","9","$ACADVER","1","AC1009","9","$INSUNITS","70","4","0","ENDSEC","0","SECTION","2","ENTITIES"];
+  for(const s of strokes){L.push("0","POLYLINE","8","PEN","66","1","70","0","10","0","20","0","30","0");for(const p of s)L.push("0","VERTEX","8","PEN","10",n3(p[0]),"20",n3(p[1]),"30","0");L.push("0","SEQEND","8","PEN")}
+  L.push("0","ENDSEC","0","EOF");return L.join("\r\n")+"\r\n"}
+function toHpgl(strokes,o){const[ox,oy]=originShift(o),q=p=>Math.round((p[0]+ox)*40)+","+Math.round((p[1]+oy)*40);
+  return"IN;SP1;\n"+strokes.map(s=>`PU${q(s[0])};PD${s.slice(1).map(q).join(",")};`).join("\n")+"\nPU0,0;SP0;\n"}
+
+// ---------- TrueType writer ----------
+class Buf{constructor(){this.a=[]}
+  u8(...v){for(const x of v)this.a.push(x&255);return this}
+  u16(...v){for(const x of v)this.a.push(x>>8&255,x&255);return this}
+  u32(...v){for(const x of v)this.a.push(x>>>24&255,x>>>16&255,x>>>8&255,x&255);return this}
+  tag(s){for(const c of s)this.a.push(c.charCodeAt(0));return this}
+  add(b){for(const x of b.a||b)this.a.push(x);return this}
+  pad(n=4){while(this.a.length%n)this.a.push(0);return this}
+  get n(){return this.a.length}}
+function inkOutline(p,w){ // pen line -> closed outline for nonzero fill
+  const r=w/2,arc=(c,a,da)=>{const n=Math.max(1,Math.ceil(Math.abs(da)/.45)),o=[];for(let i=0;i<=n;i++)o.push([c[0]+r*Math.cos(a+da*i/n),c[1]+r*Math.sin(a+da*i/n)]);return o};
+  if(p.length<2)return arc(p[0],0,-6.283).slice(0,-1);
+  const side=q=>{const o=[];const ang=i=>Math.atan2(q[i+1][1]-q[i][1],q[i+1][0]-q[i][0]);
+    for(let i=0;i<q.length-1;i++){const a=ang(i),A=a+Math.PI/2;
+      if(!i)o.push([q[0][0]+r*Math.cos(A),q[0][1]+r*Math.sin(A)]);
+      if(i<q.length-2){let t=ang(i+1)-a;t=Math.atan2(Math.sin(t),Math.cos(t));const v=q[i+1],reach=r*Math.abs(Math.tan(t/2)),short=Math.min(dist(q[i],v),dist(v,q[i+2]));
+        if(Math.abs(t)<1.2&&reach<short*.9||Math.abs(t)<.05){const m=r/Math.cos(t/2);o.push([v[0]+m*Math.cos(A+t/2),v[1]+m*Math.sin(A+t/2)])}
+        else if(t<0)o.push(...arc(v,A,t)); // outer side of the turn
+        else o.push([v[0]+r*Math.cos(A),v[1]+r*Math.sin(A)],v.slice(),[v[0]+r*Math.cos(A+t),v[1]+r*Math.sin(A+t)])}
+      else o.push(...arc(q[i+1],A,-Math.PI))}
+    return o};
+  return[...side(p),...side([...p].reverse())]}
+function fontGlyphs(chars,N){ // N varied shapes per character, same engine as the plotter
+  const V=strength();return chars.map(c=>Array.from({length:N},(_,v)=>{const r=rngOf(S.seed,"font",c,v),g=writeGlyph(c,S.vary==0?0:v,r,N>1?V:{shape:0,size:0,slant:0,base:0,space:0}),dy=N>1?gauss(r)*9*V.base:0;
+    return{strokes:g.strokes.map(s=>simplify(s,2).map(p=>[p[0]+SIDE/2,p[1]+dy])),adv:Math.max(60,Math.round(g.w+SIDE+ +S.gap))}}))}
+function buildTtf({family,chars,N,thick,line}){
+  chars=[...chars].filter(c=>c.codePointAt(0)<0xFFFF&&c!==" ").sort((a,b)=>a.codePointAt(0)-b.codePointAt(0));
+  const G=fontGlyphs(chars,N),glyphs=[{c:[[[60,0],[60,700],[440,700],[440,0]],[[110,50],[390,50],[390,650],[110,650]]],adv:500},{c:[],adv:SPACE}];
+  for(const set of G)for(const g of set)glyphs.push({adv:g.adv,c:g.strokes.map(s=>line?(s.length<2?[[-8,-8],[-8,8],[8,8],[8,-8]].map(d=>[s[0][0]+d[0],s[0][1]+d[1]]):[...s,...s.slice(1,-1).reverse()]):inkOutline(s,s.length<2?thick*1.15:thick))});
+  const T={},glyf=new Buf,loca=new Buf,hmtx=new Buf;let mp=0,mc=0,bb=[1/0,1/0,-1/0,-1/0],maxAdv=0;
+  for(const g of glyphs){loca.u32(glyf.n);const cs=g.c.map(c=>c.map(p=>[Math.round(p[0]),Math.round(p[1])]).filter((p,i,a)=>!i||p[0]!==a[i-1][0]||p[1]!==a[i-1][1]));let lsb=0;
+    if(cs.length){const b=bbox(cs);lsb=b[0];bb=[Math.min(bb[0],b[0]),Math.min(bb[1],b[1]),Math.max(bb[2],b[2]),Math.max(bb[3],b[3])];
+      glyf.u16(cs.length,...b);let e=-1;for(const c of cs)glyf.u16(e+=c.length);glyf.u16(0);const pts=cs.flat();mp=Math.max(mp,pts.length);mc=Math.max(mc,cs.length);
+      pts.forEach((_,i)=>glyf.u8(i?1:0x41));for(const j of[0,1]){let q=0;for(const p of pts){glyf.u16(p[j]-q);q=p[j]}}glyf.pad()}
+    hmtx.u16(g.adv,lsb);maxAdv=Math.max(maxAdv,g.adv)}
+  loca.u32(glyf.n);T.glyf=glyf;T.loca=loca;T.hmtx=hmtx;
+  const asc=Math.max(900,bb[3]),desc=Math.min(-300,bb[1]);
+  T.head=new Buf().u32(0x10000,0x10000,0,0x5F0F3CF5).u16(3,1000).u32(0,3800000000,0,3800000000).u16(...bb,0,8,2,1,0);
+  T.hhea=new Buf().u32(0x10000).u16(asc,desc,0,maxAdv,bb[0],0,bb[2],1,0,0,0,0,0,0,0,glyphs.length);
+  T.maxp=new Buf().u32(0x10000).u16(glyphs.length,mp,mc,0,0,1,0,0,0,0,0,0,0,0);
+  const codes=[[32,1],...chars.map((c,i)=>[c.codePointAt(0),2+i*N])];if(!chars.includes("\u00a0"))codes.push([160,1]);codes.sort((a,b)=>a[0]-b[0]);
+  const sc=codes.length+1,p2=2**Math.floor(Math.log2(sc)),sub=new Buf().u16(4,16+sc*8,0,sc*2,p2*2,Math.log2(p2),(sc-p2)*2);
+  sub.u16(...codes.map(c=>c[0]),0xFFFF,0,...codes.map(c=>c[0]),0xFFFF,...codes.map(c=>c[1]-c[0]),1,...Array(sc).fill(0));
+  T.cmap=new Buf().u16(0,2,0,3).u32(20).u16(3,1).u32(20).add(sub);
+  T["OS/2"]=new Buf().u16(4,500,400,5,0,650,600,0,75,650,600,0,350,50,250,0).u8(3,0,0,0,0,0,0,0,0,0).u32(3,0,0,0).tag("HAND").u16(0x40,codes[0][0],codes[codes.length-1][0],asc,desc,0,asc,-desc).u32(1,0).u16(XH,CAP,0,32,3);
+  const ps=family.replace(/[^A-Za-z0-9]/g,"")||"MyHand",names=[[1,family],[2,"Regular"],[3,ps+"-"+S.seed],[4,family],[5,"Version 1.000"],[6,ps+"-Regular"]],str=new Buf,nm=new Buf().u16(0,names.length,6+names.length*12);
+  for(const[id,s]of names){nm.u16(3,1,0x409,id,s.length*2,str.n);for(let i=0;i<s.length;i++)str.u16(s.charCodeAt(i))}T.name=nm.add(str);
+  T.post=new Buf().u32(0x30000,0).u16(-100,50).u32(0,0,0,0,0);
+  if(N>1){ // calt: each letter takes the shape set after the one its left neighbour used, also across one space
+    const cov=v=>new Buf().u16(1,chars.length,...chars.map((_,i)=>2+i*N+v)),sp=new Buf().u16(1,1,1),lookup=(type,subs)=>{const b=new Buf().u16(type,0,subs.length);let at=6+subs.length*2;for(const s of subs){b.u16(at);at+=s.n}for(const s of subs)b.add(s);return b};
+    const chain=[];for(let k=0;k<N;k++)for(const sps of[false,true]){const back=sps?[sp,cov(k)]:[cov(k)],tgt=(k+1)%N,inp=cov(0);
+      const hdr=2+2+back.length*2+4+2+2+(tgt?4:0);let at=hdr;const b=new Buf().u16(3,back.length);for(const c of back){b.u16(at);at+=c.n}b.u16(1,at,0,tgt?1:0);if(tgt)b.u16(0,tgt);for(const c of back)b.add(c);chain.push(b.add(inp))}
+    const looks=[lookup(6,chain)];for(let v=1;v<N;v++)looks.push(lookup(1,[new Buf().u16(1,6,v).add(cov(0))]));
+    const LL=new Buf().u16(looks.length);let at=2+looks.length*2;for(const l of looks){LL.u16(at);at+=l.n}for(const l of looks)LL.add(l);
+    const script=new Buf().u16(4,0,0,0xFFFF,1,0),SL=new Buf().u16(2).tag("DFLT").u16(14).tag("latn").u16(14+script.n).add(script).add(script),FL=new Buf().u16(1).tag("calt").u16(8,0,1,0);
+    T.GSUB=new Buf().u32(0x10000).u16(10,10+SL.n,10+SL.n+FL.n).add(SL).add(FL).add(LL)}
+  const tags=Object.keys(T).sort(),nt=tags.length,e2=2**Math.floor(Math.log2(nt)),dir=new Buf().u32(0x10000).u16(nt,e2*16,Math.log2(e2),(nt-e2)*16),body=new Buf;
+  const sum=a=>{let s=0;for(let i=0;i<a.length;i+=4)s=s+((a[i]<<24|a[i+1]<<16|a[i+2]<<8|a[i+3])>>>0)>>>0;return s};let headAt=0;
+  for(const t of tags){const len=T[t].n;T[t].pad();const at=12+nt*16+body.n;if(t==="head")headAt=at;dir.tag(t).u32(sum(T[t].a),at,len);body.add(T[t])}
+  const all=dir.add(body).a,adj=0xB1B0AFBA-sum(all)>>>0;[24,16,8,0].forEach((s,i)=>all[headAt+8+i]=adj>>>s&255);
+  return new Uint8Array(all)}
+const xml=s=>s.replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`);
+function buildSvgFont(family,chars){const G=fontGlyphs(chars,1);
+  return`<?xml version="1.0" encoding="UTF-8"?>\n<svg xmlns="http://www.w3.org/2000/svg"><defs><font id="${xml(family.replace(/\W/g,""))||"MyHand"}" horiz-adv-x="500">\n<font-face font-family="${xml(family)}" units-per-em="1000" ascent="800" descent="-250" cap-height="700" x-height="450"/>\n<missing-glyph horiz-adv-x="500"/>\n<glyph unicode=" " horiz-adv-x="${SPACE}"/>\n${chars.map((c,i)=>{const g=G[i][0];return`<glyph unicode="${xml(c)}" horiz-adv-x="${g.adv}" d="${g.strokes.map(s=>{if(s.length<2)s=[s[0],[s[0][0]+8,s[0][1]],[s[0][0]+8,s[0][1]+8],s[0]];return"M"+s.map(p=>Math.round(p[0])+" "+Math.round(p[1])).join("L")}).join("")}"/>`}).join("\n")}\n</font></defs></svg>\n`}
+// ---------- paper sheet, all in mm with y down ----------
+const SH={w:210,h:297,marks:[[12,12],[198,12],[198,285],[12,285]],mark:7,x0:14,y0:24,label:5,cw:13.5,ch:16,groups:4,rows:15,codeX:24,codeStep:7,code:4,u:8.2/700};
+const PER_PAGE=SH.groups*SH.rows;
+let extras=[];
+const allChars=()=>[...BASE_CHARS,...extras];
+function cellAt(i,t){const g=i%SH.groups,r=Math.floor(i/SH.groups);return[SH.x0+g*(SH.label+3*SH.cw)+SH.label+t*SH.cw,SH.y0+r*SH.ch]}
+function buildSheet(){
+  const mm=72/25.4,Y=y=>n3((SH.h-y)*mm),X=x=>n3(x*mm),chars=allChars(),np=Math.ceil(chars.length/PER_PAGE),pages=[];
+  const rect=(x,y,w,h)=>`${X(x)} ${Y(y+h)} ${n3(w*mm)} ${n3(h*mm)} re f\n`,ln=(a,b,c,d)=>`${X(a)} ${Y(b)} m ${X(c)} ${Y(d)} l S\n`;
+  const txt=(x,y,size,s)=>`BT /F1 ${size} Tf ${X(x)} ${Y(y)} Td (${s.replace(/[\\()]/g,"\\$&").replace(/€/g,"\x80")}) Tj ET\n`;
+  for(let p=0;p<np;p++){let s="0 g\n";const h=SH.mark/2;
+    for(const[x,y]of SH.marks)s+=rect(x-h,y-h,SH.mark,SH.mark);
+    for(let k=0;k<=p;k++)s+=rect(SH.codeX+k*SH.codeStep-2,10,SH.code,SH.code);
+    s+=txt(78,11.5,10,`Handwriting sheet, page ${p+1} of ${np}`)+txt(78,16,8,"Dark pen. Write each character three times, a little differently.");
+    chars.slice(p*PER_PAGE,(p+1)*PER_PAGE).forEach((c,i)=>{const[x,y]=cellAt(i,0),cap=y+2.5,base=cap+8.2,xh=base-XH*SH.u,x1=x+3*SH.cw;
+      s+="0.82 G 0.3 w\n";for(let t=0;t<4;t++)s+=ln(x+t*SH.cw,y,x+t*SH.cw,y+SH.ch);s+=ln(x,y,x1,y)+ln(x,y+SH.ch,x1,y+SH.ch);
+      s+="0.85 G 0.25 w\n"+ln(x,base,x1,base)+"[2 2] 0 d\n"+ln(x,xh,x1,xh)+"[] 0 d\n";
+      const code=c.codePointAt(0);s+="0.25 g\n"+(code<256||c==="€"?txt(x-4.4,base,13,c):txt(x-4.8,base,4.5,"U+"+code.toString(16).toUpperCase()))+"0 g\n"});
+    s+=txt(24,284,8,"Solid line: letters sit here. Dashed line: height of small letters. Keep the four corner squares visible in the photo.");pages.push(s)}
+  const obj=["<</Type/Catalog/Pages 2 0 R>>",`<</Type/Pages/Count ${np}/Kids[${pages.map((_,i)=>`${4+i*2} 0 R`).join(" ")}]>>`,"<</Type/Font/Subtype/Type1/BaseFont/Helvetica/Encoding/WinAnsiEncoding>>"];
+  pages.forEach((s,i)=>obj.push(`<</Type/Page/Parent 2 0 R/MediaBox[0 0 ${n3(SH.w*mm)} ${n3(SH.h*mm)}]/Resources<</Font<</F1 3 0 R>>>>/Contents ${5+i*2} 0 R>>`,`<</Length ${s.length}>>stream\n${s}endstream`));
+  let out="%PDF-1.4\n";const at=[];obj.forEach((o,i)=>{at.push(out.length);out+=`${i+1} 0 obj\n${o}\nendobj\n`});const xr=out.length;
+  out+=`xref\n0 ${obj.length+1}\n0000000000 65535 f \n${at.map(a=>String(a).padStart(10,"0")+" 00000 n \n").join("")}trailer<</Size ${obj.length+1}/Root 1 0 R>>\nstartxref\n${xr}\n%%EOF`;
+  return Uint8Array.from(out,c=>c.charCodeAt(0)&255)}
+
+// ---------- reading a photo ----------
+async function loadPhoto(file){const b=await createImageBitmap(file),k=Math.min(1,3000/Math.max(b.width,b.height)),c=document.createElement("canvas");c.width=Math.round(b.width*k);c.height=Math.round(b.height*k);
+  const g=c.getContext("2d",{willReadFrequently:true});g.fillStyle="#fff";g.fillRect(0,0,c.width,c.height);g.drawImage(b,0,0,c.width,c.height);return{cv:c,w:c.width,h:c.height,d:g.getImageData(0,0,c.width,c.height).data}}
+function homography(src,dst){ // maps src points to dst points
+  const M=[];src.forEach(([x,y],i)=>{const[u,v]=dst[i];M.push([x,y,1,0,0,0,-u*x,-u*y,u],[0,0,0,x,y,1,-v*x,-v*y,v])});
+  for(let i=0;i<8;i++){let p=i;for(let r=i;r<8;r++)if(Math.abs(M[r][i])>Math.abs(M[p][i]))p=r;[M[i],M[p]]=[M[p],M[i]];for(let r=0;r<8;r++)if(r!==i){const f=M[r][i]/M[i][i];for(let c=i;c<9;c++)M[r][c]-=f*M[i][c]}}
+  const h=M.map((r,i)=>r[8]/r[i]);return(x,y)=>{const w=h[6]*x+h[7]*y+1;return[(h[0]*x+h[1]*y+h[2])/w,(h[3]*x+h[4]*y+h[5])/w]}}
+function components(mask,W,H){const lab=new Int32Array(W*H).fill(-1),out=[],st=[];
+  for(let i=0;i<W*H;i++)if(mask[i]&&lab[i]<0){const id=out.length,o={id,px:[],x0:W,y0:H,x1:0,y1:0};out.push(o);lab[i]=id;st.push(i);
+    while(st.length){const q=st.pop(),x=q%W,y=q/W|0;o.px.push(q);if(x<o.x0)o.x0=x;if(x>o.x1)o.x1=x;if(y<o.y0)o.y0=y;if(y>o.y1)o.y1=y;
+      for(let b=-1;b<2;b++)for(let a=-1;a<2;a++){const X=x+a,Y=y+b;if(X>=0&&Y>=0&&X<W&&Y<H){const n=Y*W+X;if(mask[n]&&lab[n]<0){lab[n]=id;st.push(n)}}}}}
+  return out}
+function findPage(img){ // corner squares, orientation and page number from the code squares
+  const k=Math.min(1,1100/Math.max(img.w,img.h)),W=Math.round(img.w*k),H=Math.round(img.h*k),g=new Float32Array(W*H),I=new Float64Array((W+1)*(H+1));
+  const c=document.createElement("canvas");c.width=W;c.height=H;const q=c.getContext("2d");q.drawImage(img.cv,0,0,W,H);const d=q.getImageData(0,0,W,H).data;
+  for(let i=0;i<W*H;i++)g[i]=.3*d[i*4]+.59*d[i*4+1]+.11*d[i*4+2];
+  for(let y=0;y<H;y++){let s=0;for(let x=0;x<W;x++){s+=g[y*W+x];I[(y+1)*(W+1)+x+1]=I[y*(W+1)+x+1]+s}}
+  const R=Math.round(Math.max(W,H)/16),m=new Uint8Array(W*H);
+  for(let y=0;y<H;y++)for(let x=0;x<W;x++){const a=Math.max(0,x-R),b=Math.min(W,x+R+1),e=Math.max(0,y-R),f=Math.min(H,y+R+1),mean=(I[f*(W+1)+b]-I[e*(W+1)+b]-I[f*(W+1)+a]+I[e*(W+1)+a])/((b-a)*(f-e));m[y*W+x]=g[y*W+x]<mean*.72?1:0}
+  const M=Math.max(W,H),sq=components(m,W,H).filter(o=>{const w=o.x1-o.x0+1,h=o.y1-o.y0+1;return w>M*.008&&w<M*.05&&w/h>.55&&w/h<1.8&&o.px.length/(w*h)>.68})
+    .map(o=>({a:o.px.length,p:[o.px.reduce((s,i)=>s+i%W,0)/o.px.length/k,o.px.reduce((s,i)=>s+(i/W|0),0)/o.px.length/k]}));
+  if(sq.length<4)return null;
+  const lum=(x,y)=>{x=Math.round(x*k);y=Math.round(y*k);return x<0||y<0||x>=W||y>=H?0:m[y*W+x]};
+  // Try size classes from the largest square down, so desk clutter or code squares do not win a corner.
+  const sizes=[...new Set(sq.map(s=>s.a))].sort((a,b)=>b-a);
+  for(const A of sizes){const c=sq.filter(s=>s.a<=A*1.05&&s.a>A*.45);if(c.length<4)continue;
+    const ext=f=>c.reduce((b,s)=>f(s.p)>f(b.p)?s:b).p,q=[ext(p=>-p[0]-p[1]),ext(p=>p[0]-p[1]),ext(p=>p[0]+p[1]),ext(p=>p[1]-p[0])];
+    if(new Set(q).size<4)continue;
+    for(let r=0;r<4;r++){const cs=[0,1,2,3].map(i=>q[(i+r)%4]),h=homography(SH.marks,cs),on=[0,1,2,3,4,5,6].map(i=>lum(...h(SH.codeX+i*SH.codeStep,12)));
+      let n=0;while(on[n])n++;const between=[0,1,2,3,4].some(i=>lum(...h(SH.codeX+(i+.5)*SH.codeStep,12)));
+      if(n&&n<7&&!on.slice(n).some(Boolean)&&!between&&!lum(...h(18,12))&&SH.marks.every(p=>lum(...h(...p))))return{corners:cs,page:n-1}}}
+  return null}
+
+// ---------- ink to pen strokes: thin to a one pixel line, then follow it ----------
+const N8=W=>[-W,-W+1,1,W+1,W,W-1,-1,-W-1];
+function thin(m,W,H){const n=N8(W);let ch=true;while(ch){ch=false;for(let pass=0;pass<2;pass++){const del=[];
+  // Guo-Hall conditions: unlike Zhang-Suen, thin diagonal lines keep their full length.
+  for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x;if(!m[i])continue;const[a,b,c,d,e,f,g,h]=n.map(o=>m[i+o]);
+    if((!a&(b|c))+(!c&(d|e))+(!e&(f|g))+(!g&(h|a))!==1)continue;const B=Math.min((h|a)+(b|c)+(d|e)+(f|g),(a|b)+(c|d)+(e|f)+(g|h));
+    if(B>1&&B<4&&!(pass?(e|f|!h)&g:(a|b|!d)&c))del.push(i)}
+  for(const i of del)m[i]=0;if(del.length)ch=true}}
+  // Drop staircase corners so the line is strictly one pixel wide.
+  for(let y=1;y<H-1;y++)for(let x=1;x<W-1;x++){const i=y*W+x;if(!m[i])continue;const p=n.map(o=>m[i+o]),B=p.reduce((a,b)=>a+b);if(B<2||(p[0]&&p[2]&&p[4]&&p[6]))continue;
+    const seen=new Set();let groups=0;for(let s=0;s<8;s++)if(p[s]&&!seen.has(s)){groups++;const st=[s];seen.add(s);while(st.length){const a=st.pop();for(let b=0;b<8;b++)if(p[b]&&!seen.has(b)&&touch(a,b)){seen.add(b);st.push(b)}}}
+    if(groups===1)m[i]=0}
+  return m}
+const OFF=[[0,-1],[1,-1],[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1]],touch=(a,b)=>Math.abs(OFF[a][0]-OFF[b][0])<2&&Math.abs(OFF[a][1]-OFF[b][1])<2;
+function traceInk(mask,W,H){
+  const area=mask.reduce((a,b)=>a+b,0),comps=components(mask,W,H).filter(o=>o.px.length>=10&&!((o.x0<=1||o.y0<=1||o.x1>=W-2||o.y1>=H-2)&&o.px.length<area*.12));
+  if(!comps.length)return[];
+  const clean=new Uint8Array(W*H);for(const o of comps)for(const i of o.px)clean[i]=1;
+  for(let x=0;x<W;x++)clean[x]=clean[(H-1)*W+x]=0;for(let y=0;y<H;y++)clean[y*W]=clean[y*W+W-1]=0;
+  // Pen width: twice the typical distance from the center line to the paper.
+  const sk=thin(clean.slice(),W,H),edge=[];for(let i=0;i<W*H;i++)if(sk[i]){const x=i%W,y=i/W|0;let best=99;for(let b=-8;b<9;b++)for(let a=-8;a<9;a++){const X=x+a,Y=y+b;if((X<0||Y<0||X>=W||Y>=H||!clean[Y*W+X])&&a*a+b*b<best)best=a*a+b*b}edge.push(Math.sqrt(best))}
+  const pw=Math.min(14,Math.max(2.5,2*edge.sort((a,b)=>a-b)[edge.length>>1]-1)),out=[];
+  for(const o of comps){const px=o.px.filter(i=>sk[i]);
+    if(px.length<=pw*2){const n=o.px.length,mx=o.px.reduce((s,i)=>s+i%W,0)/n,my=o.px.reduce((s,i)=>s+(i/W|0),0)/n;let xx=0,yy=0,xy=0;for(const i of o.px){const u=i%W-mx,v=(i/W|0)-my;xx+=u*u/n;yy+=v*v/n;xy+=u*v/n}
+      const q=Math.hypot((xx-yy)/2,xy),l1=(xx+yy)/2+q,l2=Math.max(.1,(xx+yy)/2-q),an=Math.atan2(2*xy,xx-yy)/2,len=Math.sqrt(12*l1)-Math.sqrt(12*l2)*.6;
+      if(l1/l2<3){out.push([[mx,my]]);continue} // round blob: a dot
+      if(px.length<=pw*1.3){out.push([[mx-Math.cos(an)*len/2,my-Math.sin(an)*len/2],[mx+Math.cos(an)*len/2,my+Math.sin(an)*len/2]]);continue}} // short tick
+    out.push(...follow(px,W,pw).map(s=>smoothCorners(respace(s,1.5),Math.round(pw*.6)+1,Math.max(3,Math.round(pw*.9)),1.5)))}
+  return out}
+function follow(px,W,pw){
+  const S0=new Set(px),off=N8(W),nb=i=>off.map(o=>i+o).filter(j=>S0.has(j)),P=i=>[i%W,i/W|0],node=new Map(),nodes=[];
+  for(const i of px){if(node.has(i))continue;const n=nb(i).length;if(n===2)continue;const id=nodes.length,grp=[i];node.set(i,id);
+    if(n>2)for(let q=0;q<grp.length;q++)for(const j of nb(grp[q]))if(!node.has(j)&&nb(j).length>2){node.set(j,id);grp.push(j)}
+    nodes.push({p:[grp.reduce((s,j)=>s+j%W,0)/grp.length,grp.reduce((s,j)=>s+(j/W|0),0)/grp.length],hub:n>2,grp})}
+  let edges=[];const used=new Set(),direct=new Set();
+  nodes.forEach((N,a)=>{for(const i of N.grp)for(const j of nb(i)){if(node.get(j)===a||used.has(j))continue;
+    if(node.has(j)){const b=node.get(j),key=Math.min(a,b)+"_"+Math.max(a,b);if(!direct.has(key)){direct.add(key);edges.push({a,b,p:[N.p,nodes[b].p]})}continue}
+    const p=[N.p];let prev=i,cur=j;while(cur!==undefined&&!node.has(cur)){p.push(P(cur));used.add(cur);const nx=nb(cur).filter(q=>q!==prev&&!used.has(q));prev=cur;cur=nx.find(q=>node.has(q)&&node.get(q)!==a)??nx.find(q=>!node.has(q))??nx[0]}
+    if(cur===undefined){nodes.push({p:p[p.length-1],hub:false,grp:[]});edges.push({a,b:nodes.length-1,p})}else{const b=node.get(cur);p.push(nodes[b].p);edges.push({a,b,p})}}});
+  const strokes=[];
+  for(const i of px)if(!node.has(i)&&!used.has(i)){const p=[];let cur=i;while(cur!==undefined){p.push(P(cur));used.add(cur);cur=nb(cur).find(q=>!used.has(q)&&!node.has(q))}
+    const t=p.reduce((b,q,k)=>q[1]<p[b][1]?k:b,0),l=[...p.slice(t),...p.slice(0,t)];l.push(l[0]);strokes.push(l)}
+  // Merge hubs joined by a stub (an X crossing splits into two), then drop short whiskers left by thinning.
+  let go=true;while(go){go=false;for(const e of edges)if(e.a!==e.b&&nodes[e.a].hub&&nodes[e.b].hub&&plen(e.p)<pw*1.15){const{a,b}=e,m=[(nodes[a].p[0]+nodes[b].p[0])/2,(nodes[a].p[1]+nodes[b].p[1])/2];nodes[a].p=m;edges=edges.filter(x=>x!==e);
+    for(const x of edges){if(x.a===b)x.a=a;if(x.b===b)x.b=a;if(x.a===a)x.p[0]=m;if(x.b===a)x.p[x.p.length-1]=m}go=true;break}}
+  const deg=n=>edges.reduce((s,e)=>s+(e.a===n)+(e.b===n),0);
+  edges=edges.filter(e=>!(e.a===e.b&&plen(e.p)<pw*3));
+  for(const e of [...edges].sort((x,y)=>plen(x.p)-plen(y.p))){if(plen(e.p)>=pw*1.3||nodes[e.a].hub===nodes[e.b].hub)continue;const h=nodes[e.a].hub?e.a:e.b,tip=nodes[nodes[e.a].hub?e.b:e.a].p;if(deg(h)<3)continue;
+    // A stub on the outside of a sharp corner is the corner's own tip (V, N, M): move the corner out to it.
+    const arms=edges.filter(x=>x!==e&&(x.a===h||x.b===h));if(arms.length===2){const v=arms.map(x=>{const q=x.a===h?x.p:[...x.p].reverse(),t=q[Math.min(q.length-1,Math.ceil(pw*2.5))];return Math.atan2(t[1]-nodes[h].p[1],t[0]-nodes[h].p[0])}),turn=Math.abs(Math.atan2(Math.sin(v[0]-v[1]),Math.cos(v[0]-v[1])));
+      const out=Math.atan2(tip[1]-nodes[h].p[1],tip[0]-nodes[h].p[0]),mid=Math.atan2(Math.sin(v[0])+Math.sin(v[1]),Math.cos(v[0])+Math.cos(v[1])),opp=Math.abs(Math.atan2(Math.sin(out-mid),Math.cos(out-mid)));
+      if(turn<1.6&&opp>2){nodes[h].p=tip;for(const x of arms){if(x.a===h)x.p[0]=tip;if(x.b===h)x.p[x.p.length-1]=tip}edges=edges.filter(x=>x!==e);continue}}
+    if(plen(e.p)<pw*.9)edges=edges.filter(x=>x!==e)}
+  // At each crossing join the two ends that continue most nearly straight.
+  const link=new Map(),key=(e,end)=>edges.indexOf(e)*2+end;
+  nodes.forEach((N,n)=>{const ends=[];for(const e of edges)for(const end of[0,1])if((end?e.b:e.a)===n){const p=end?[...e.p].reverse():e.p;let k=1,s=0;while(k<p.length-1&&s<pw*2){s+=dist(p[k-1],p[k]);k++}ends.push({k:key(e,end),v:Math.atan2(p[k][1]-N.p[1],p[k][0]-N.p[0])})}
+    const c=[];for(let i=0;i<ends.length;i++)for(let j=i+1;j<ends.length;j++){const t=Math.abs(Math.PI-Math.abs(Math.atan2(Math.sin(ends[i].v-ends[j].v),Math.cos(ends[i].v-ends[j].v))));if(ends.length===2||t<.95)c.push([t,ends[i].k,ends[j].k])}
+    for(const[,x,y]of c.sort((a,b)=>a[0]-b[0]))if(!link.has(x)&&!link.has(y)){link.set(x,y);link.set(y,x)}});
+  const done=new Set(),run=(e,end)=>{const p=[];while(!done.has(e)){done.add(e);const q=end?[...edges[e].p].reverse():edges[e].p;p.push(...(p.length?q.slice(1):q));const nx=link.get(e*2+(end?0:1));if(nx===undefined)break;e=nx>>1;end=nx&1}return p};
+  for(let e=0;e<edges.length;e++)for(const end of[0,1])if(!done.has(e)&&!link.has(e*2+end))strokes.push(extend(run(e,end),pw));
+  for(let e=0;e<edges.length;e++)if(!done.has(e))strokes.push(run(e,0));
+  return strokes.filter(s=>s.length>1)}
+function reach(p,q,d){const L=dist(p,q)||1;return[q[0]+(q[0]-p[0])/L*d,q[1]+(q[1]-p[1])/L*d]}
+function extend(s,pw){ // thinning eats about half a pen width off each free end; give it back
+  const n=s.length,k=Math.min(n-1,Math.ceil(pw*1.2));return n<4?s:[reach(s[k],s[0],pw*.4),...s,reach(s[n-1-k],s[n-1],pw*.4)]}
+function orderStrokes(st){ // start each stroke at its top or left end, longest writing first, small marks last
+  st=st.slice();for(let again=true;again;){again=false; // pieces that meet end to end become one stroke, saving pen lifts
+    for(let i=0;i<st.length&&!again;i++)for(let j=i+1;j<st.length&&!again;j++){const A=st[i],B=st[j];if(A.length<2||B.length<2)continue;
+      for(const a of[A,[...A].reverse()])for(const b of[B,[...B].reverse()])if(!again&&dist(a[a.length-1],b[0])<30){st[i]=[...a,...b];st.splice(j,1);again=true}}}
+  st=st.map(s=>{const a=s[0],b=s[s.length-1],dx=b[0]-a[0],dy=b[1]-a[1];return(Math.abs(dy)>Math.abs(dx)*.6?dy>0:dx<0)?[...s].reverse():s});
+  const big=st.filter(s=>s.length>1).sort((a,b)=>Math.min(...a.map(p=>p[0]))-Math.min(...b.map(p=>p[0])));return[...big,...st.filter(s=>s.length<2)]}
+async function readPage(img,corners,page,onStep){
+  const h=homography(SH.marks,corners),R=9,ins=.5,W=Math.round((SH.cw-2*ins)*R),H=Math.round((SH.ch-2*ins)*R),chars=allChars().slice(page*PER_PAGE,(page+1)*PER_PAGE),{d,w,h:ih}=img;let got=0;
+  for(let i=0;i<chars.length;i++){const takes=[null,null,null];
+    for(let t=0;t<TAKES;t++){const[cx,cy]=cellAt(i,t),ch=[0,1,2].map(()=>new Float32Array(W*H));
+      for(let y=0;y<H;y++)for(let x=0;x<W;x++){const[u,v]=h(cx+ins+(x+.5)/R,cy+ins+(y+.5)/R),X=Math.min(w-2,Math.max(0,u-.5)),Y=Math.min(ih-2,Math.max(0,v-.5)),a=X|0,b=Y|0,fx=X-a,fy=Y-b,o=(b*w+a)*4;
+        for(let c=0;c<3;c++)ch[c][y*W+x]=(d[o+c]*(1-fx)+d[o+4+c]*fx)*(1-fy)+(d[o+w*4+c]*(1-fx)+d[o+w*4+4+c]*fx)*fy}
+      const v=new Float32Array(W*H).fill(9);for(const c of ch){const bg=Float32Array.from(c).sort()[Math.floor(W*H*.8)]||1;for(let k=0;k<v.length;k++)v[k]=Math.min(v[k],c[k]/bg)}
+      const lo=Float32Array.from(v).sort()[Math.floor(W*H*.002)];if(lo>.66)continue;
+      const thr=Math.min(.7,Math.max(.5,(1+lo)/2)),mask=new Uint8Array(W*H);for(let k=0;k<v.length;k++)mask[k]=v[k]<thr?1:0;
+      const st=traceInk(mask,W,H);if(!st.length)continue;
+      const un=st.map(s=>s.map(p=>[(p[0]/R+ins)/SH.u,CELL_TOP-(p[1]/R+ins)/SH.u]));
+      takes[t]=orderStrokes(un.map(s=>s.length<2?[[r1(s[0][0]),r1(s[0][1])]]:clean(s,1)));got++}
+    if(takes.some(Boolean))mine[chars[i]]=takes.map((k,t)=>k||(mine[chars[i]]||[])[t]||null);
+    if(i%6===5){onStep(i+1,chars.length);await new Promise(r=>setTimeout(r))}}
+  return{got,total:chars.length*TAKES}}
+// ---------- page state ----------
+const $=id=>document.getElementById(id),INK="#1d2f9e";
+const DEFAULTS={text:"Dear Maya,\nthis letter was written by a machine, but look closely: every e, every t and every s comes out a little different, just like a real hand.\n\nSee you on Sunday!",vary:50,vShape:50,vSize:50,vSlant:50,vBase:50,vSpace:50,seed:1,pw:148,ph:210,margin:15,cap:6,lead:2,gap:0,align:0,machine:"zpen",origin:"ll",pen:.5,travel:false,fill:true,fname:"My Handwriting",nvar:5,thick:55,tester:"Hello! A little bee sees three green trees.\nBanana, coffee, balloon, 2026"};
+{const{name,...m}=MACHINES.zpen;Object.assign(DEFAULTS,m)}
+Object.assign(S,DEFAULTS);
+const KEY="handplot.v1";
+try{const s=JSON.parse(localStorage.getItem(KEY)||"null");if(s){mine=s.mine||{};extras=s.extras||[];Object.assign(S,s.S)}}catch(e){console.warn(e)}
+let saveT;const persist=()=>{clearTimeout(saveT);saveT=setTimeout(()=>{try{localStorage.setItem(KEY,JSON.stringify({mine,extras,S}))}catch(e){toast("This browser could not keep your letters. Use Save my hand to keep a copy.")}},250)};
+let toastT;function toast(m){$("toast").textContent=m;$("toast").hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>$("toast").hidden=true,5000)}
+
+// ---------- saving files ----------
+async function saveFile(name,data){
+  const a=document.createElement("a");a.href=URL.createObjectURL(new Blob([data]));a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),2e4)}
+
+// ---------- tabs ----------
+const TABS=["letters","plot","font"];
+function show(t){if(!TABS.includes(t))t="letters";for(const k of TABS){$("v-"+k).hidden=k!==t;$("t-"+k).setAttribute("aria-selected",k===t);$("t-"+k).tabIndex=k===t?0:-1}
+  if(t==="letters")drawPad();if(t==="plot")redraw();if(t==="font")refreshFont()}
+for(const k of TABS)$("t-"+k).onclick=()=>{location.hash=k;show(k)};
+document.querySelector(".tabs").onkeydown=e=>{const d={ArrowRight:1,ArrowLeft:-1}[e.key];if(d){const i=TABS.findIndex(k=>!$("v-"+k).hidden),k=TABS[(i+d+3)%3];$("t-"+k).click();$("t-"+k).focus()}};
+addEventListener("hashchange",()=>show(location.hash.slice(1)));
+
+// ---------- glyph drawing ----------
+const dPath=(strokes,fy=y=>-y,k=0)=>strokes.map(s=>"M"+(s.length<2?[s[0],[s[0][0]+1,s[0][1]]]:s).map(p=>p[0].toFixed(k)+" "+fy(p[1]).toFixed(k)).join("L")).join("");
+function drawTitle(){const st=[];let x=0;[..."Handwriting plotter"].forEach((c,i)=>{const g=writeGlyph(c,i,rngOf(S.seed,"h",i),{shape:1,size:1,slant:1,base:1,space:1});if(!g){x+=SPACE;return}
+    for(const s of g.strokes)st.push(s.map(p=>[p[0]+x,p[1]]));x+=g.w+SIDE});
+  const b=bbox(st);$("title").setAttribute("viewBox",`${b[0]-30} ${-Math.max(b[3],750)-30} ${b[2]-b[0]+60} ${Math.max(b[3],750)-Math.min(b[1],-260)+60}`);
+  $("title").innerHTML=`<path d="${dPath(st)}" fill="none" stroke="#fff" stroke-width="52" stroke-linecap="round" stroke-linejoin="round"/>`}
+const countTakes=c=>(mine[c]||[]).filter(t=>t&&t.length).length;
+function drawGrid(){const cs=allChars(),done=cs.filter(c=>countTakes(c)).length;$("countH").textContent=`${done} of ${cs.length} characters written`;$("countBar").style.width=done/cs.length*100+"%";
+  $("grid").replaceChildren(...cs.map((c,i)=>{const n=countTakes(c),b=document.createElement("button"),t=n?mine[c].find(k=>k&&k.length):demo[c]&&demo[c][0];b.className=n?"":"demo";b.setAttribute("aria-label",`${c}, ${n} of 3 written`);b.setAttribute("aria-current",i===cur);
+    let svg="<svg></svg>";if(t){const x=bbox(t),m=(x[0]+x[2])/2,w=Math.max(1100,x[2]-x[0]+80);svg=`<svg viewBox="${m-w/2} -800 ${w} 1100"><path d="${dPath(t)}"/></svg>`}
+    b.innerHTML=svg+"<span></span>";b.lastChild.textContent=n?`${c}  ${n}/3`:c;b.onclick=()=>{go(i);$("pad").scrollIntoView({block:"center"})};return b}))}
+
+// ---------- writing pad ----------
+let cur=0,take=0,live=null,hist=[],sawPen=false;
+const pad=$("pad"),one=()=>pad.clientWidth<520;
+const setChar=()=>{const c=allChars()[cur];$("curChar").textContent=c;$("curHint").textContent=one()?`Write it in the box. Sample ${take+1} of 3.`:"Write it once in each box, the way you naturally would. Three samples give the best variation.";$("next").textContent=one()&&take<2?"Next sample":"Next letter";$("prev").disabled=!cur&&!take};
+function go(i,t=0){cur=Math.max(0,Math.min(allChars().length-1,i));take=t;hist=[];setChar();drawPad();document.querySelectorAll("#grid button").forEach((b,k)=>b.setAttribute("aria-current",k===cur))}
+function drawPad(){if(!pad.clientWidth)return;const n=one()?1:3,dpr=devicePixelRatio||1,W=pad.clientWidth,cw=W/n,s=cw/CELL_W,H=cw*(CELL_TOP-CELL_BOT)/CELL_W;pad.style.height=H+"px";pad.width=W*dpr;pad.height=H*dpr;
+  const g=pad.getContext("2d"),c=allChars()[cur],Y=y=>(CELL_TOP-y)*s;g.scale(dpr,dpr);g.fillStyle="#fff";g.fillRect(0,0,W,H);
+  for(let k=0;k<n;k++){const t=n===1?take:k,x0=k*cw;g.lineWidth=1;g.strokeStyle="#d5d8e6";if(k){g.beginPath();g.moveTo(x0,0);g.lineTo(x0,H);g.stroke()}
+    for(const[y,col,dash]of[[CAP,"#e3e6f2",[]],[XH,"#c3cbec",[5,5]],[0,"#7f90dc",[]],[DESC,"#e3e6f2",[]]]){g.strokeStyle=col;g.setLineDash(dash);g.beginPath();g.moveTo(x0+cw*.05,Y(y));g.lineTo(x0+cw*.95,Y(y));g.stroke()}g.setLineDash([]);
+    const T=(mine[c]||[])[t],L=live&&live.t===t?live.p:null;
+    if(!(T&&T.length)&&!L){g.fillStyle="#eceef7";g.font=`${CAP/.72*s}px Arial,sans-serif`;g.textAlign="center";g.fillText(c,x0+cw/2,Y(0))}
+    g.strokeStyle=INK;g.fillStyle=INK;g.lineWidth=Math.max(2.5,50*s);g.lineCap=g.lineJoin="round";
+    for(const st of[...(T||[]),...(L?[L]:[])]){g.beginPath();st.forEach((p,i)=>g[i?"lineTo":"moveTo"](x0+p[0]*s,Y(p[1])));if(st.length<2)g.lineTo(x0+st[0][0]*s+.01,Y(st[0][1]));g.stroke()}}}
+const padPt=(e,k)=>{const r=pad.getBoundingClientRect(),n=one()?1:3,s=r.width/n/CELL_W;return[(e.clientX-r.left)/s-k*CELL_W,CELL_TOP-(e.clientY-r.top)/s]};
+pad.onpointerdown=e=>{if(e.pointerType==="pen")sawPen=true;if((sawPen&&e.pointerType==="touch")||e.button||live)return;e.preventDefault();pad.setPointerCapture(e.pointerId);
+  const r=pad.getBoundingClientRect(),n=one()?1:3,k=Math.min(n-1,Math.max(0,Math.floor((e.clientX-r.left)/r.width*n)));live={id:e.pointerId,k,t:n===1?take:k,p:[padPt(e,k)]};drawPad()};
+pad.onpointermove=e=>{if(!live||e.pointerId!==live.id)return;const ev=e.getCoalescedEvents?.()||[];for(const q of ev.length?ev:[e])live.p.push(padPt(q,live.k));drawPad()};
+pad.onpointerup=pad.onpointercancel=e=>{if(!live||e.pointerId!==live.id)return;const c=allChars()[cur],m=mine[c]||(mine[c]=[null,null,null]);(m[live.t]||(m[live.t]=[])).push(clean(live.p));hist.push(live.t);live=null;changed()};
+function changed(){pairs.clear();persist();drawPad();drawGrid();drawTitle()}
+const tidy=c=>{if(!countTakes(c))delete mine[c]};
+$("undo").onclick=()=>{const c=allChars()[cur],m=mine[c];if(!m)return;let t=hist.pop();if(t===undefined)t=one()?take:[2,1,0].find(k=>m[k]&&m[k].length);if(m[t]){m[t].pop();if(!m[t].length)m[t]=null}tidy(c);changed()};
+$("clear").onclick=()=>{delete mine[allChars()[cur]];hist=[];changed()};
+$("next").onclick=()=>{if(one()&&take<2)go(cur,take+1);else if(cur===allChars().length-1){toast("That was the last character. Open “Text to plot” to use your hand.")}else go(cur+1)};
+$("prev").onclick=()=>one()&&take?go(cur,take-1):go(cur-1,one()?2:0);
+addEventListener("keydown",e=>{if($("v-letters").hidden||/INPUT|TEXTAREA|SELECT/.test(e.target.tagName))return;if((e.ctrlKey||e.metaKey)&&e.key==="z"){e.preventDefault();$("undo").click()}else if(e.target.getAttribute("role")!=="tab"&&e.key==="ArrowRight")$("next").click();else if(e.target.getAttribute("role")!=="tab"&&e.key==="ArrowLeft")$("prev").click()});
+$("addExtra").onclick=()=>{const add=[...new Set([...$("extra").value.normalize("NFC")])].filter(c=>c.trim()&&!allChars().includes(c));if(!add.length)return;extras.push(...add);$("extra").value="";persist();go(allChars().length-add.length);drawGrid()};
+let armed=0;$("wipe").onclick=()=>{if(Date.now()-armed>4000){armed=Date.now();$("wipe").textContent="Press again to erase everything";setTimeout(()=>$("wipe").textContent="Erase all my letters",4000);return}armed=0;$("wipe").textContent="Erase all my letters";mine={};hist=[];changed()};
+$("saveHand").onclick=()=>saveFile("my-handwriting.json",JSON.stringify({app:"handwriting-plotter",mine,extras}));
+$("openHand").onclick=()=>$("handFile").click();
+$("handFile").onchange=async e=>{const f=e.target.files[0];e.target.value="";if(!f)return;try{const j=JSON.parse(await f.text());const ok=s=>Array.isArray(s)&&s.length&&s.every(p=>Array.isArray(p)&&p.length===2&&p.every(Number.isFinite));if(j.app!=="handwriting-plotter")throw 0;const m={};
+    for(const c in j.mine)if([...c].length===1&&Array.isArray(j.mine[c]))m[c]=[0,1,2].map(i=>{const t=j.mine[c][i];return Array.isArray(t)&&t.length&&t.every(ok)?t:null});
+    mine=m;extras=(j.extras||[]).filter(c=>typeof c==="string"&&[...c].length===1&&!BASE_CHARS.includes(c));go(0);changed();toast("Handwriting loaded.")}catch(x){toast("That file is not a saved hand from this app.")}};
+
+// ---------- paper sheet ----------
+$("sheet").onclick=()=>saveFile("handwriting-sheet.pdf",buildSheet());
+$("scan").onclick=()=>$("scanFile").click();
+let fixing=null;
+$("scanFile").onchange=async e=>{const files=[...e.target.files];e.target.value="";const log=[];for(const f of files){$("scanMsg").textContent=`Reading ${f.name}…`;await new Promise(r=>setTimeout(r,30));
+    try{const img=await loadPhoto(f);let pos=findPage(img);if(!pos||pos.page*PER_PAGE>=allChars().length)pos=await askCorners(img);if(!pos){log.push(`${f.name} skipped.`);continue}
+      const r=await readPage(img,pos.corners,pos.page,(a,b)=>$("scanMsg").textContent=`Page ${pos.page+1}: ${a} of ${b} characters…`);log.push(`Page ${pos.page+1}: read ${r.got} of ${r.total} samples.`);changed()}
+    catch(x){console.error(x);log.push(`${f.name} could not be opened. Use a JPG or PNG picture.`)}}
+  $("scanMsg").textContent=log.join(" ")+(log.some(l=>l.startsWith("Page"))?" Check the letters in the grid and redraw any that look wrong.":"")};
+function askCorners(img){return new Promise(res=>{const{w,h}=img,c=[[.06*w,.04*h],[.94*w,.04*h],[.94*w,.96*h],[.06*w,.96*h]],cv=$("fixcv"),g=cv.getContext("2d");$("fixPage").innerHTML=Array.from({length:Math.ceil(allChars().length/PER_PAGE)},(_,i)=>`<option value="${i}">${i+1}</option>`).join("");$("fix").hidden=false;$("scanMsg").textContent="";
+    const names=["Top left","Top right","Bottom right","Bottom left"],draw=()=>{const W=cv.clientWidth,d=devicePixelRatio||1,k=W/w;cv.width=W*d;cv.height=h*k*d;g.scale(d,d);g.drawImage(img.cv,0,0,W,h*k);g.strokeStyle="#ff4a1c";g.lineWidth=2;g.beginPath();c.forEach((p,i)=>g[i?"lineTo":"moveTo"](p[0]*k,p[1]*k));g.closePath();g.stroke();g.font="600 13px sans-serif";g.textAlign="center";c.forEach((p,i)=>{g.beginPath();g.arc(p[0]*k,p[1]*k,14,0,7);g.stroke();g.lineWidth=4;g.strokeStyle="#fff";g.strokeText(names[i],Math.min(W-42,Math.max(42,p[0]*k)),p[1]*k+(i<2?32:-22));g.lineWidth=2;g.strokeStyle="#ff4a1c";g.fillStyle="#b52a05";g.fillText(names[i],Math.min(W-42,Math.max(42,p[0]*k)),p[1]*k+(i<2?32:-22))})};let hold=-1;
+    const pt=e=>{const r=cv.getBoundingClientRect();return[(e.clientX-r.left)*w/r.width,(e.clientY-r.top)*w/r.width]};
+    cv.onpointerdown=e=>{const p=pt(e);hold=c.reduce((b,q,i)=>dist(q,p)<dist(c[b],p)?i:b,0);cv.setPointerCapture(e.pointerId);c[hold]=p;draw()};cv.onpointermove=e=>{if(hold>=0){c[hold]=pt(e);draw()}};cv.onpointerup=()=>hold=-1;
+    const end=v=>{$("fix").hidden=true;res(v)};$("fixGo").onclick=()=>end({corners:c,page:+$("fixPage").value});$("fixNo").onclick=()=>end(null);draw()})}
+
+// ---------- settings ----------
+const LIM={pw:[10,3000],ph:[10,3000],margin:[0,500],cap:[1,500],lead:[1,10],gap:[-200,1000],feed:[1,1e5],rapid:[1,1e5],pen:[.05,20],thick:[10,150]};
+$("machine").innerHTML=Object.entries(MACHINES).map(([k,m])=>`<option value="${k}">${m.name}</option>`).join("");
+function fillForm(){for(const e of document.querySelectorAll("[data-s]")){const k=e.dataset.s;if(e.type==="checkbox")e.checked=S[k];else e.value=S[k]}
+  document.querySelector("[data-o=vary]").textContent=S.vary==0?"none":S.vary+"%";const p=S.pw+","+S.ph;$("paper").value=[...$("paper").options].some(o=>o.value===p)?p:""}
+document.addEventListener("input",e=>{const k=e.target.dataset?.s;if(!k)return;let v=e.target.type==="checkbox"?e.target.checked:e.target.value;
+  if(k==="align"||k==="nvar"||e.target.type==="range"||e.target.type==="number"){v=parseFloat(v);if(!Number.isFinite(v))return;if(LIM[k])v=Math.min(LIM[k][1],Math.max(LIM[k][0],v))}
+  S[k]=v;if(k==="machine"){const{name,...m}=MACHINES[v];Object.assign(S,m);fillForm()}
+  if(k==="vary")document.querySelector("[data-o=vary]").textContent=v?v+"%":"none";if(k==="pw"||k==="ph"){const p=S.pw+","+S.ph;$("paper").value=[...$("paper").options].some(o=>o.value===p)?p:""}
+  if(k==="fill"){pairs.clear();drawTitle()}persist();if(!$("v-plot").hidden)redraw();if(!$("v-font").hidden&&k!=="tester")refreshFont()});
+document.addEventListener("change",e=>{if(e.target.dataset?.s&&e.target.type==="number")e.target.value=S[e.target.dataset.s]});
+$("paper").onchange=e=>{if(!e.target.value)return;[S.pw,S.ph]=e.target.value.split(",").map(Number);fillForm();persist();redraw()};
+$("reroll").onclick=()=>{S.seed=Math.floor(Math.random()*1e6)+1;persist();redraw()};
+
+// ---------- plot preview ----------
+let L={strokes:[]},raf=0,anim=0;
+const redraw=()=>{cancelAnimationFrame(anim);anim=0;$("play").textContent="Play drawing";cancelAnimationFrame(raf);raf=requestAnimationFrame(()=>{L=layout(S.text,S);paint();stats()})};
+const page=$("page");
+function stage(){const st=page.parentElement,cs=getComputedStyle(st),W=st.clientWidth-parseFloat(cs.paddingLeft)*2,k=Math.min(W/S.pw,Math.max(320,innerHeight*.62)/S.ph),d=devicePixelRatio||1;page.style.width=S.pw*k+"px";page.style.margin="auto";page.width=S.pw*k*d;page.height=S.ph*k*d;page.style.height=S.ph*k+"px";
+  const g=page.getContext("2d");g.scale(k*d,k*d);g.fillStyle="#fff";g.fillRect(0,0,S.pw,S.ph);g.lineCap=g.lineJoin="round";return{g,k}}
+function inkPath(g,p){g.beginPath();p.forEach((q,i)=>g[i?"lineTo":"moveTo"](q[0],S.ph-q[1]));g.strokeStyle=INK;g.lineWidth=S.pen;g.stroke()}
+const home=()=>S.origin==="ul"?[0,S.ph]:S.origin==="c"?[S.pw/2,S.ph/2]:[0,0];
+function hop(g,k,a,b){g.beginPath();g.moveTo(a[0],S.ph-a[1]);g.lineTo(b[0],S.ph-b[1]);g.strokeStyle="#ff4a1c";g.lineWidth=.8/k;g.stroke()}
+function paint(){const{g,k}=stage();let at=home();for(const s of L.strokes){if(S.travel)hop(g,k,at,s[0]);inkPath(g,s);at=s[s.length-1]}}
+function stats(){let ink=0,air=0,at=home();for(const s of L.strokes){ink+=plen(s);air+=dist(at,s[0]);at=s[s.length-1]}air+=dist(at,home());
+  const t=(ink/S.feed+air/S.rapid)*60+L.strokes.length*.6;$("sLen").textContent=(ink/1000).toFixed(2)+" m";$("sLift").textContent=L.strokes.length;$("sTime").textContent=t<60?Math.round(t)+" s":`${Math.floor(t/60)} min ${Math.round(t%60)} s`;
+  const used=[...new Set(S.text)].filter(c=>c.trim()),dem=used.filter(c=>demo[c]&&!countTakes(c)),w=[];
+  if(L.dropped)w.push(`${L.dropped} ${L.dropped>1?"lines do":"line does"} not fit on the page and will not be plotted. Use smaller letters or a bigger page.`);
+  if(L.missing.length)w.push(`No writing yet for: ${L.missing.join(" ")}. A gap is left there.`);
+  if(L.tooWide)w.push("A word is wider than the page and was split.");
+  if(S.fill&&dem.length)w.push(countTakes(dem[0])||dem.length<used.length?`Still using the demo hand for: ${dem.join(" ")}`:"This is the demo hand. Write your own letters in “My letters” to replace it.");
+  $("warn").textContent=w.join(" ");$("warn").hidden=!w.length;for(const b of["dGcode","dSvg","dDxf","dHpgl","copyG","play"])$(b).disabled=!L.strokes.length}
+$("play").onclick=()=>{if(anim){redraw();return}$("play").textContent="Stop";const{g,k}=stage(),total=L.strokes.reduce((s,p)=>s+plen(p),0),dur=Math.min(25000,Math.max(3000,total*12));let i=0,j=1,prev=performance.now(),debt=0,at=home();
+  const step=t=>{debt+=(t-prev)/dur*total;prev=t;while(debt>0&&i<L.strokes.length){const s=L.strokes[i];if(j===1&&S.travel)hop(g,k,at,s[0]);inkPath(g,[s[j-1],s[j]]);debt-=dist(s[j-1],s[j]);if(++j>=s.length){at=s[s.length-1];i++;j=1}}
+    if(i<L.strokes.length)anim=requestAnimationFrame(step);else{anim=0;$("play").textContent="Play drawing"}};anim=requestAnimationFrame(step)};
+const plotNow=()=>layout(S.text,S).strokes; // always the current text and settings
+$("dGcode").onclick=()=>saveFile("handwriting.gcode",toGcode(plotNow(),S));
+$("dSvg").onclick=()=>saveFile("handwriting.svg",toSvg(plotNow(),S));
+$("dDxf").onclick=()=>saveFile("handwriting.dxf",toDxf(plotNow()));
+$("dHpgl").onclick=()=>saveFile("handwriting.plt",toHpgl(plotNow(),S));
+$("copyG").onclick=()=>navigator.clipboard.writeText(toGcode(plotNow(),S)).then(()=>toast("G-code copied."),()=>toast("The browser blocked copying. Download the file instead."));
+
+// ---------- font tab ----------
+let fontT,fontN=0,face=null;const family=()=>S.fname.trim()||"My Handwriting";
+const fontChars=()=>allChars().filter(c=>takesOf(c).length),makeFont=line=>buildTtf({family:family()+(line?" Line":""),chars:fontChars(),N:+S.nvar,thick:+S.thick,line});
+function refreshFont(){clearTimeout(fontT);fontT=setTimeout(async()=>{if(!fontChars().length){$("fontMsg").textContent="Write some letters first.";return}
+  try{const b=makeFont(false),name="HandTest"+ ++fontN,f=new FontFace(name,b);await f.load();document.fonts.add(f);$("tester").style.fontFamily=`"${name}",sans-serif`;if(face)document.fonts.delete(face);face=f;
+    const dm=fontChars().filter(c=>!countTakes(c)).length;$("fontMsg").textContent=`${fontChars().length} characters, ${S.nvar} shape${S.nvar>1?"s":""} each, ${Math.round(b.length/1024)} KB.`+(dm?` ${dm} of them come from the demo hand until you write your own.`:"")}
+  catch(e){console.error(e);$("fontMsg").textContent="This browser could not load the test font. The download may still work."}},200)}
+const slug=()=>family().replace(/[^\w-]+/g,"")||"MyHandwriting";
+$("dTtf").onclick=()=>saveFile(slug()+".ttf",makeFont(false));
+$("dTtfLine").onclick=()=>saveFile(slug()+"-SingleLine.ttf",makeFont(true));
+$("dSvgFont").onclick=()=>saveFile(slug()+"-Hershey.svg",buildSvgFont(family(),fontChars()));
+
+// ---------- start ----------
+fillForm();drawTitle();drawGrid();setChar();show(location.hash.slice(1));
+const ro=new ResizeObserver(()=>{setChar();drawPad();if(!$("v-plot").hidden&&!anim)paint()});ro.observe(document.querySelector("main"));
+}
+</script></body></html>
