@@ -18,6 +18,10 @@ Letters you haven't written yet use a demo handwriting.
 
 The pen heights, servo values and speeds in the presets are starting guesses. Set them for your machine, and do a dry run with the pen or tool raised.
 
+## Using an Ender 3
+
+Choose **Ender 3 with a pen on Z (Marlin)** as the machine type. The pen clamps beside the nozzle and the Z axis lifts it, so no wiring or firmware change is needed. Download the pen setup file, the dry run and the G-code, then follow **Ender 3 steps** in the app. Never use Auto home while the pen is fitted.
+
 ## Limits
 
 - Letters are written separately, so joined-up cursive isn't supported.

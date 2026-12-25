@@ -160,19 +160,34 @@ ol{padding-left:22px;margin:0 0 14px}li{margin-bottom:6px}
 <div class="f2" style="margin-top:12px">
 <label>Drawing speed (mm/min)<input type="number" id="feed" data-s="feed" min="1"></label>
 <label>Travel speed (mm/min)<input type="number" id="rapid" data-s="rapid" min="1"></label>
-<label>Zero point<select id="origin" data-s="origin"><option value="ll">Lower left</option><option value="ul">Upper left</option><option value="c">Center</option></select></label>
+<label data-bed hidden>Paper corner X (mm)<input type="number" id="sx" data-s="sx" min="0"></label>
+<label data-bed hidden>Paper corner Y (mm)<input type="number" id="sy" data-s="sy" min="0"></label>
+<label data-nobed>Zero point<select id="origin" data-s="origin"><option value="ll">Lower left</option><option value="ul">Upper left</option><option value="c">Center</option></select></label>
 <label>Pen width (mm)<input type="number" id="pen" data-s="pen" min="0.1" step="0.1"></label>
 <label>Pen up<textarea id="up" data-s="up" rows="2" spellcheck="false"></textarea></label>
 <label>Pen down<textarea id="down" data-s="down" rows="2" spellcheck="false"></textarea></label>
 <label>Start of file<textarea id="head" data-s="head" rows="3" spellcheck="false"></textarea></label>
 <label>End of file<textarea id="foot" data-s="foot" rows="3" spellcheck="false"></textarea></label>
 </div>
+<div data-bed hidden style="margin-top:12px">
+<button id="dSetup">Download pen setup file</button>
+<details><summary>Ender 3 steps</summary>
+<ol class="small">
+<li>Unload the filament and let the nozzle cool. Tape the paper down flat. Don't use clips, because the pen can hit them.</li>
+<li>With <b>no pen fitted</b>, run the pen setup file. Press the knob when it asks. It homes the printer, then stops with the nozzle 10 mm above the bed. If it doesn't stop and wait there, your firmware ignores pauses, so don't fit the pen yet.</li>
+<li>Clamp the pen so its tip just touches the paper, and move the paper so its lower left corner is under the tip. Press the knob. The pen lifts and traces the page edge without writing.</li>
+<li>Run the dry run file. The pen should never touch the paper.</li>
+<li>Run the G-code file. If the line is faint, lower the Z value in Pen down by 0.1. If the pen presses too hard, raise it by 0.1.</li>
+</ol>
+<p class="small"><b>Never use Auto home while the pen is fitted.</b> The pen sits lower than the nozzle and would be pushed into the bed. After switching the printer off, take the pen out and start again from step 2.</p>
+</details>
+</div>
 <p class="small dim">Check the pen up and pen down values against your own machine, and do the first run with the pen lifted off or the tool raised.</p>
 </div>
 </div>
 <div class="sticky">
 <div id="warn" class="note" hidden></div>
-<div class="row" style="margin-bottom:12px"><button class="go" id="dGcode">Download G-code</button><button id="dSvg">SVG</button><button id="dDxf">DXF</button><button id="dHpgl">HPGL</button><button id="copyG">Copy G-code</button></div>
+<div class="row" style="margin-bottom:12px"><button class="go" id="dGcode">Download G-code</button><button id="dDry">Dry run G-code</button><button id="dSvg">SVG</button><button id="dDxf">DXF</button><button id="dHpgl">HPGL</button><button id="copyG">Copy G-code</button></div>
 <div class="stage"><canvas id="page" role="img" aria-label="Preview of the plotted page"></canvas></div>
 <div class="stats"><div><b id="sLen"></b><span class="small dim">of ink line</span></div><div><b id="sLift"></b><span class="small dim">pen lifts</span></div><div><b id="sTime"></b><span class="small dim">about, before acceleration</span></div></div>
 <div class="row" style="margin-top:8px"><button id="play">Play drawing</button><label class="chk"><input type="checkbox" id="travel" data-s="travel"> Show pen-up travel</label><label class="chk"><input type="checkbox" id="fill" data-s="fill"> Fill missing letters with the demo hand</label></div>
@@ -345,11 +360,18 @@ const MACHINES={
   engrave:{name:"CNC router, engraving bit",up:"G0 Z3",down:"G1 Z-0.2 F150",head:"G21\nG90\nG94\nG0 Z3\nM3 S10000\nG4 P3",foot:"M5\nM2",feed:600,rapid:2000},
   servo:{name:"Pen plotter, GRBL servo (M3 S)",up:"M3 S40\nG4 P0.2",down:"M3 S90\nG4 P0.2",head:"G21\nG90\nG94",foot:"M2",feed:3000,rapid:6000},
   marlin:{name:"Pen plotter, Marlin servo (M280)",up:"M280 P0 S90\nG4 P200",down:"M280 P0 S40\nG4 P200",head:"G21\nG90",foot:"M84",feed:2400,rapid:4800},
+  // Pen clamped beside the nozzle of a Marlin 3D printer. Z10 is where the pen writes, so the nozzle stays 10 mm clear of the bed.
+  ender:{name:"Ender 3 with a pen on Z (Marlin)",up:"G0 Z12 F300",down:"G0 Z10 F300",head:"G21\nG90\nM84 S0\nM104 S0\nM140 S0\nG0 Z20 F300\nG28 X Y",foot:"G0 Z30 F300",feed:1500,rapid:4800,origin:"ll"},
   laser:{name:"Laser engraver (GRBL)",up:"M5",down:"M3 S200",head:"G21\nG90\nG94\nM5",foot:"M5\nM2",feed:1200,rapid:4000}};
-const originShift=o=>o.origin==="ul"?[0,-o.ph]:o.origin==="c"?[-o.pw/2,-o.ph/2]:[0,0];
+// Machines with a fixed homed area: how far X and Y can travel (mm), and the seconds one pen lift takes.
+const BEDS={ender:{w:220,h:220,lift:1}};
+const originShift=o=>BEDS[o.machine]?[o.sx,o.sy]:o.origin==="ul"?[0,-o.ph]:o.origin==="c"?[-o.pw/2,-o.ph/2]:[0,0];
 function toGcode(strokes,o){const[ox,oy]=originShift(o),X=p=>`X${n3(p[0]+ox)} Y${n3(p[1]+oy)}`,L=["; Handwriting plotter, mm",o.head.trim(),o.up.trim()];
   for(const s of strokes){L.push(`G0 ${X(s[0])} F${o.rapid}`,o.down.trim());s.slice(1).forEach((p,i)=>L.push(`G1 ${X(p)}${i?"":" F"+o.feed}`));L.push(o.up.trim())}
   L.push(`G0 X0 Y0 F${o.rapid}`,o.foot.trim());return L.filter(Boolean).join("\n")+"\n"}
+// Homes with no pen fitted, waits at the paper corner while the pen is clamped, then traces the page with the pen up.
+function toPenSetup(o){const b=BEDS[o.machine],x=v=>n3(Math.min(b.w,Math.max(0,v))),y=v=>n3(Math.min(b.h,Math.max(0,v))),x0=x(o.sx),x1=x(o.sx+o.pw),y0=y(o.sy),y1=y(o.sy+o.ph),go=(a,c)=>`G0 X${a} Y${c} F${o.rapid}`;
+  return["; Pen setup. Start this with NO pen fitted.","G21","G90","M84 S0","M104 S0","M140 S0","M0 Pen off? Press knob","G28","G0 Z20 F300",go(x0,y0),o.down.trim(),"M0 Fit pen, press knob",o.up.trim(),go(x1,y0),go(x1,y1),go(x0,y1),go(x0,y0),o.foot.trim()].filter(Boolean).join("\n")+"\n"}
 function toSvg(strokes,o){return`<svg xmlns="http://www.w3.org/2000/svg" width="${o.pw}mm" height="${o.ph}mm" viewBox="0 0 ${o.pw} ${o.ph}">\n<g fill="none" stroke="#000" stroke-width="${o.pen}" stroke-linecap="round" stroke-linejoin="round">\n${strokes.map(s=>`<path d="M${s.map(p=>n3(p[0])+","+n3(o.ph-p[1])).join("L")}"/>`).join("\n")}\n</g>\n</svg>\n`}
 function toDxf(strokes){const L=["0","SECTION","2","HEADER","9","$ACADVER","1","AC1009","9","$INSUNITS","70","4","0","ENDSEC","0","SECTION","2","ENTITIES"];
   for(const s of strokes){L.push("0","POLYLINE","8","PEN","66","1","70","0","10","0","20","0","30","0");for(const p of s)L.push("0","VERTEX","8","PEN","10",n3(p[0]),"20",n3(p[1]),"30","0");L.push("0","SEQEND","8","PEN")}
@@ -567,7 +589,7 @@ async function readPage(img,corners,page,onStep){
   return{got,total:chars.length*TAKES}}
 // ---------- page state ----------
 const $=id=>document.getElementById(id),INK="#1d2f9e";
-const DEFAULTS={text:"Dear Maya,\nthis letter was written by a machine, but look closely: every e, every t and every s comes out a little different, just like a real hand.\n\nSee you on Sunday!",vary:50,vShape:50,vSize:50,vSlant:50,vBase:50,vSpace:50,seed:1,pw:148,ph:210,margin:15,cap:6,lead:2,gap:0,align:0,machine:"zpen",origin:"ll",pen:.5,travel:false,fill:true,fname:"My Handwriting",nvar:5,thick:55,tester:"Hello! A little bee sees three green trees.\nBanana, coffee, balloon, 2026"};
+const DEFAULTS={text:"Dear Maya,\nthis letter was written by a machine, but look closely: every e, every t and every s comes out a little different, just like a real hand.\n\nSee you on Sunday!",vary:50,vShape:50,vSize:50,vSlant:50,vBase:50,vSpace:50,seed:1,pw:148,ph:210,margin:15,cap:6,lead:2,gap:0,align:0,machine:"zpen",sx:30,sy:5,origin:"ll",pen:.5,travel:false,fill:true,fname:"My Handwriting",nvar:5,thick:55,tester:"Hello! A little bee sees three green trees.\nBanana, coffee, balloon, 2026"};
 {const{name,...m}=MACHINES.zpen;Object.assign(DEFAULTS,m)}
 Object.assign(S,DEFAULTS);
 const KEY="handplot.v1";
@@ -648,10 +670,11 @@ function askCorners(img){return new Promise(res=>{const{w,h}=img,c=[[.06*w,.04*h
     const end=v=>{$("fix").hidden=true;res(v)};$("fixGo").onclick=()=>end({corners:c,page:+$("fixPage").value});$("fixNo").onclick=()=>end(null);draw()})}
 
 // ---------- settings ----------
-const LIM={pw:[10,3000],ph:[10,3000],margin:[0,500],cap:[1,500],lead:[1,10],gap:[-200,1000],feed:[1,1e5],rapid:[1,1e5],pen:[.05,20],thick:[10,150]};
+const LIM={pw:[10,3000],ph:[10,3000],margin:[0,500],cap:[1,500],lead:[1,10],gap:[-200,1000],feed:[1,1e5],rapid:[1,1e5],sx:[0,220],sy:[0,220],pen:[.05,20],thick:[10,150]};
 $("machine").innerHTML=Object.entries(MACHINES).map(([k,m])=>`<option value="${k}">${m.name}</option>`).join("");
 function fillForm(){for(const e of document.querySelectorAll("[data-s]")){const k=e.dataset.s;if(e.type==="checkbox")e.checked=S[k];else e.value=S[k]}
-  document.querySelector("[data-o=vary]").textContent=S.vary==0?"none":S.vary+"%";const p=S.pw+","+S.ph;$("paper").value=[...$("paper").options].some(o=>o.value===p)?p:""}
+  document.querySelector("[data-o=vary]").textContent=S.vary==0?"none":S.vary+"%";const p=S.pw+","+S.ph;$("paper").value=[...$("paper").options].some(o=>o.value===p)?p:"";
+  const bed=!!BEDS[S.machine];document.querySelectorAll("[data-bed]").forEach(e=>e.hidden=!bed);document.querySelectorAll("[data-nobed]").forEach(e=>e.hidden=bed)}
 document.addEventListener("input",e=>{const k=e.target.dataset?.s;if(!k)return;let v=e.target.type==="checkbox"?e.target.checked:e.target.value;
   if(k==="align"||k==="nvar"||e.target.type==="range"||e.target.type==="number"){v=parseFloat(v);if(!Number.isFinite(v))return;if(LIM[k])v=Math.min(LIM[k][1],Math.max(LIM[k][0],v))}
   S[k]=v;if(k==="machine"){const{name,...m}=MACHINES[v];Object.assign(S,m);fillForm()}
@@ -672,18 +695,21 @@ const home=()=>S.origin==="ul"?[0,S.ph]:S.origin==="c"?[S.pw/2,S.ph/2]:[0,0];
 function hop(g,k,a,b){g.beginPath();g.moveTo(a[0],S.ph-a[1]);g.lineTo(b[0],S.ph-b[1]);g.strokeStyle="#ff4a1c";g.lineWidth=.8/k;g.stroke()}
 function paint(){const{g,k}=stage();let at=home();for(const s of L.strokes){if(S.travel)hop(g,k,at,s[0]);inkPath(g,s);at=s[s.length-1]}}
 function stats(){let ink=0,air=0,at=home();for(const s of L.strokes){ink+=plen(s);air+=dist(at,s[0]);at=s[s.length-1]}air+=dist(at,home());
-  const t=(ink/S.feed+air/S.rapid)*60+L.strokes.length*.6;$("sLen").textContent=(ink/1000).toFixed(2)+" m";$("sLift").textContent=L.strokes.length;$("sTime").textContent=t<60?Math.round(t)+" s":`${Math.floor(t/60)} min ${Math.round(t%60)} s`;
+  const t=(ink/S.feed+air/S.rapid)*60+L.strokes.length*(BEDS[S.machine]?.lift||.6);$("sLen").textContent=(ink/1000).toFixed(2)+" m";$("sLift").textContent=L.strokes.length;$("sTime").textContent=t<60?Math.round(t)+" s":`${Math.floor(t/60)} min ${Math.round(t%60)} s`;
   const used=[...new Set(S.text)].filter(c=>c.trim()),dem=used.filter(c=>demo[c]&&!countTakes(c)),w=[];
   if(L.dropped)w.push(`${L.dropped} ${L.dropped>1?"lines do":"line does"} not fit on the page and will not be plotted. Use smaller letters or a bigger page.`);
   if(L.missing.length)w.push(`No writing yet for: ${L.missing.join(" ")}. A gap is left there.`);
+  const bed=BEDS[S.machine];if(bed&&L.strokes.some(s=>s.some(([x,y])=>x+S.sx<0||x+S.sx>bed.w||y+S.sy<0||y+S.sy>bed.h)))w.push(`Some writing is outside the printer's ${bed.w} × ${bed.h} mm reach, so don't plot this yet. Use A5 or smaller paper, or a smaller paper corner value.`);
   if(L.tooWide)w.push("A word is wider than the page and was split.");
   if(S.fill&&dem.length)w.push(countTakes(dem[0])||dem.length<used.length?`Still using the demo hand for: ${dem.join(" ")}`:"This is the demo hand. Write your own letters in “My letters” to replace it.");
-  $("warn").textContent=w.join(" ");$("warn").hidden=!w.length;for(const b of["dGcode","dSvg","dDxf","dHpgl","copyG","play"])$(b).disabled=!L.strokes.length}
+  $("warn").textContent=w.join(" ");$("warn").hidden=!w.length;for(const b of["dGcode","dDry","dSvg","dDxf","dHpgl","copyG","play"])$(b).disabled=!L.strokes.length}
 $("play").onclick=()=>{if(anim){redraw();return}$("play").textContent="Stop";const{g,k}=stage(),total=L.strokes.reduce((s,p)=>s+plen(p),0),dur=Math.min(25000,Math.max(3000,total*12));let i=0,j=1,prev=performance.now(),debt=0,at=home();
   const step=t=>{debt+=(t-prev)/dur*total;prev=t;while(debt>0&&i<L.strokes.length){const s=L.strokes[i];if(j===1&&S.travel)hop(g,k,at,s[0]);inkPath(g,[s[j-1],s[j]]);debt-=dist(s[j-1],s[j]);if(++j>=s.length){at=s[s.length-1];i++;j=1}}
     if(i<L.strokes.length)anim=requestAnimationFrame(step);else{anim=0;$("play").textContent="Play drawing"}};anim=requestAnimationFrame(step)};
 const plotNow=()=>layout(S.text,S).strokes; // always the current text and settings
 $("dGcode").onclick=()=>saveFile("handwriting.gcode",toGcode(plotNow(),S));
+$("dDry").onclick=()=>saveFile("handwriting-dry-run.gcode",toGcode(plotNow(),{...S,down:""}));
+$("dSetup").onclick=()=>saveFile("pen-setup.gcode",toPenSetup(S));
 $("dSvg").onclick=()=>saveFile("handwriting.svg",toSvg(plotNow(),S));
 $("dDxf").onclick=()=>saveFile("handwriting.dxf",toDxf(plotNow()));
 $("dHpgl").onclick=()=>saveFile("handwriting.plt",toHpgl(plotNow(),S));
